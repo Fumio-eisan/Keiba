@@ -1,0 +1,1557 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>競馬AI予想</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@400;700;800&family=DM+Mono:wght@400;500&display=swap');
+
+:root {
+  --ink: #111008;
+  --paper: #f6f1e9;
+  --paper2: #ede7d8;
+  --paper3: #e3daca;
+  --gold: #a07818;
+  --gold2: #c8920a;
+  --gold-light: rgba(200,146,10,0.15);
+  --red: #b83020;
+  --green: #1a6030;
+  --border: #cbbfa8;
+  --border2: #ddd4c0;
+  --muted: #7a6a50;
+  --muted2: #a09070;
+  --shadow: 0 2px 12px rgba(17,16,8,0.10);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { overflow-x: hidden; }
+body {
+  font-family: 'Shippori Mincho B1', serif;
+  background: var(--paper); color: var(--ink);
+  min-height: 100vh; font-size: 15px; line-height: 1.6;
+}
+.mono { font-family: 'DM Mono', monospace; }
+
+/* HEADER / TABS */
+.header {
+  position: sticky; top: 0; z-index: 100; background: var(--ink);
+  padding: 12px 16px 10px; border-bottom: 3px solid var(--gold2);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.header-title { color: var(--gold2); font-size: 1.1rem; font-weight: 800; letter-spacing: 0.06em; }
+.header-sub { color: #806040; font-size: 0.62rem; font-family: 'DM Mono', monospace; }
+.api-indicator { width: 10px; height: 10px; border-radius: 50%; background: #e04040; box-shadow: 0 0 6px currentColor; }
+.api-indicator.ok { background: #40c060; }
+.tabs { display: flex; background: var(--ink); border-bottom: 1px solid #2a2018; position: sticky; top: 54px; z-index: 99; }
+.tab { flex: 1; padding: 10px 4px; text-align: center; font-size: 0.75rem; color: #806040; cursor: pointer; border-bottom: 2px solid transparent; }
+.tab.active { color: var(--gold2); border-bottom-color: var(--gold2); }
+
+.screen { display: none; padding: 14px 14px 90px; max-width: 700px; margin: 0 auto; }
+.screen.active { display: block; }
+.sec {
+  font-size: 0.62rem; letter-spacing: 0.2em; color: var(--gold);
+  margin: 20px 0 8px; font-family: 'DM Mono', monospace;
+  display: flex; align-items: center; gap: 8px;
+}
+.sec::before, .sec::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+/* FORM */
+label { font-size: 0.72rem; color: var(--muted); display: block; margin-bottom: 4px; }
+input[type=text], input[type=password], input[type=number], textarea, select {
+  width: 100%; background: white; border: 1px solid var(--border); border-radius: 4px;
+  padding: 10px 11px; font-family: 'DM Mono', monospace; font-size: 16px; color: var(--ink);
+  outline: none; -webkit-appearance: none; appearance: none;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--gold2); box-shadow: 0 0 0 3px var(--gold-light); }
+textarea { resize: vertical; min-height: 140px; font-size: 14px; }
+.form-row { margin-bottom: 12px; }
+.hint { font-size: 0.68rem; color: var(--muted2); margin-top: 4px; line-height: 1.6; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+
+.btn {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 13px 18px; border-radius: 4px; border: none; cursor: pointer;
+  font-family: 'Shippori Mincho B1', serif; font-size: 0.92rem; font-weight: 700; width: 100%;
+}
+.btn-primary { background: var(--gold2); color: white; box-shadow: 0 2px 8px rgba(200,146,10,0.35); }
+.btn-primary:disabled { background: var(--paper3); color: #b0a090; box-shadow: none; }
+.btn-secondary { background: var(--paper2); color: var(--ink); border: 1px solid var(--border); }
+.btn-small { padding: 9px 12px; font-size: 0.8rem; }
+.btn + .btn { margin-top: 8px; }
+.run-btn-wrap { position: sticky; bottom: 14px; margin-top: 14px; z-index: 5; }
+
+.card { background: white; border: 1px solid var(--border2); border-radius: 6px; padding: 14px 16px; box-shadow: var(--shadow); margin-bottom: 12px; }
+.card p { font-size: 0.78rem; color: #5a4a38; line-height: 1.8; }
+
+/* LOADING */
+.loading-overlay {
+  display: none; position: fixed; inset: 0; z-index: 200; background: rgba(17,16,8,0.72);
+  align-items: center; justify-content: center; flex-direction: column; gap: 14px;
+}
+.loading-overlay.show { display: flex; }
+.loading-spinner { width: 46px; height: 46px; border: 3px solid rgba(200,146,10,0.3); border-top-color: var(--gold2); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-text { color: var(--paper); font-size: 0.85rem; letter-spacing: 0.1em; }
+.loading-sub { color: var(--gold2); font-size: 0.7rem; font-family: 'DM Mono', monospace; }
+
+/* RESULT */
+.result-header { background: var(--ink); border-radius: 6px; padding: 13px 15px; margin-bottom: 10px; }
+.result-race-name { color: var(--gold2); font-size: 1rem; font-weight: 800; }
+.result-meta { color: #a08060; font-size: 0.68rem; font-family: 'DM Mono', monospace; margin-top: 2px; }
+.summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.badge { background: white; border: 1px solid var(--border2); border-radius: 4px; padding: 9px 8px; text-align: center; }
+.badge-label { font-size: 0.6rem; color: var(--muted2); font-family: 'DM Mono', monospace; }
+.badge-val { font-size: 1.05rem; font-weight: 800; color: var(--gold2); font-family: 'DM Mono', monospace; }
+.badge-val.red { color: var(--red); } .badge-val.green { color: var(--green); }
+
+.buy-title { font-size: 0.66rem; letter-spacing: 0.15em; color: var(--gold); margin: 12px 0 6px; font-family: 'DM Mono', monospace; }
+.buy-card { background: white; border: 1px solid var(--border2); border-left: 4px solid #80a060; border-radius: 4px; margin-bottom: 8px; box-shadow: var(--shadow); overflow: hidden; }
+.buy-card.strong { border-left-color: var(--gold2); }
+.bc-top { display: flex; align-items: center; gap: 10px; padding: 10px 13px; }
+.num-box { width: 26px; height: 26px; background: var(--paper3); border-radius: 2px; display: flex; align-items: center; justify-content: center; font-family: 'DM Mono', monospace; font-size: 0.8rem; flex-shrink: 0; color: #5a4a38; }
+.bc-name { font-size: 0.95rem; font-weight: 700; flex: 1; min-width: 0; }
+.type-tag { font-size: 0.64rem; padding: 2px 7px; border-radius: 2px; font-family: 'DM Mono', monospace; flex-shrink: 0; }
+.type-tag.win { background: #fff3e0; color: #a05000; border: 1px solid #e0b060; }
+.type-tag.place { background: #e8f5e9; color: #1a5030; border: 1px solid #80c090; }
+.bc-stake { font-family: 'DM Mono', monospace; font-weight: 700; color: var(--ink); font-size: 0.95rem; flex-shrink: 0; }
+.bc-body { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--border2); }
+.bc-cell { padding: 7px 6px; text-align: center; border-right: 1px solid var(--border2); }
+.bc-cell:last-child { border-right: none; }
+.cell-label { font-size: 0.58rem; color: var(--muted2); font-family: 'DM Mono', monospace; }
+.cell-val { font-family: 'DM Mono', monospace; font-size: 0.86rem; }
+.cell-val.hi { color: var(--green); font-weight: 700; }
+.bc-reason { padding: 9px 13px; font-size: 0.75rem; color: #5a4a38; line-height: 1.75; background: var(--paper); border-top: 1px solid var(--border2); }
+
+.chips { display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 8px; padding-bottom: 2px; }
+.chip { flex-shrink: 0; padding: 7px 13px; border: 1px solid var(--border); border-radius: 16px; background: white; font-size: 0.78rem; color: var(--ink); cursor: pointer; }
+.chip.active { background: var(--ink); color: var(--gold2); border-color: var(--ink); }
+.picker-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.picker-status { flex: 1; font-size: 0.68rem; color: var(--muted2); line-height: 1.5; }
+.race-item { background: white; border: 1px solid var(--border2); border-radius: 4px; margin-bottom: 5px; }
+.race-item.sel { border-color: var(--gold2); box-shadow: 0 0 0 2px var(--gold-light); }
+.race-row { display: flex; align-items: center; gap: 10px; padding: 10px 11px; cursor: pointer; }
+.race-no { font-family: 'DM Mono', monospace; font-weight: 700; width: 34px; flex-shrink: 0; color: var(--gold); }
+.race-main { flex: 1; min-width: 0; }
+.race-name { font-size: 0.86rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.race-sub { font-size: 0.66rem; color: var(--muted2); font-family: 'DM Mono', monospace; }
+.race-go { padding: 0 11px 11px; }
+.notice { background: #fff8e8; border: 1px solid #e8c870; border-radius: 4px; padding: 12px 14px; font-size: 0.8rem; color: #7a5800; margin-bottom: 12px; line-height: 1.7; }
+.error-box { background: #fff0f0; border: 1px solid #e0a0a0; border-radius: 4px; padding: 12px 14px; color: var(--red); font-size: 0.8rem; line-height: 1.7; margin-top: 12px; word-break: break-all; }
+
+/* 全頭リスト */
+.hz-head, .hz-row > summary {
+  display: grid; grid-template-columns: 22px 1fr 50px 62px 44px 44px; gap: 4px; align-items: center;
+}
+.hz-head { font-size: 0.58rem; color: var(--muted2); font-family: 'DM Mono', monospace; padding: 0 10px 4px; }
+.hz-head span, .hz-row .r { text-align: right; }
+.hz-row { background: white; border: 1px solid var(--border2); border-radius: 3px; margin-bottom: 5px; }
+.hz-row > summary { list-style: none; padding: 9px 10px; cursor: pointer; font-size: 0.8rem; }
+.hz-row > summary::-webkit-details-marker { display: none; }
+.hz-row.excluded { opacity: 0.5; }
+.hz-num { font-family: 'DM Mono', monospace; color: var(--muted2); }
+.hz-name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hz-name small { font-weight: 400; color: var(--muted2); font-size: 0.66rem; margin-left: 4px; }
+.hz-row .r { font-family: 'DM Mono', monospace; font-size: 0.74rem; }
+.prob-shift { font-size: 0.62rem; display: block; color: var(--muted2); }
+.up { color: var(--green); } .down { color: var(--red); }
+.ev { font-family: 'DM Mono', monospace; font-size: 0.72rem; padding: 1px 3px; border-radius: 2px; text-align: center; }
+.ev-buy { background: #e8f5e9; color: var(--green); font-weight: 700; }
+.ev-mid { background: #fff8e1; color: #7a5800; }
+.ev-ng { color: #b0a090; }
+.hz-detail { padding: 4px 12px 12px; border-top: 1px dashed var(--border2); font-size: 0.75rem; color: #5a4a38; line-height: 1.75; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+.chip { font-size: 0.66rem; padding: 2px 7px; border-radius: 2px; border: 1px solid var(--border2); background: var(--paper); font-family: 'DM Mono', monospace; }
+.chip.pos { border-color: #a0d0a8; background: #eef8ef; color: var(--green); }
+.chip.neg { border-color: #e0b0a8; background: #fdf0ee; color: var(--red); }
+.odds-edit { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 8px; }
+.odds-edit input { padding: 7px 8px; }
+.odds-edit label { font-size: 0.6rem; margin-bottom: 2px; }
+
+.ai-analysis { background: white; border: 1px solid var(--border2); border-radius: 4px; padding: 13px 15px; margin-top: 12px; font-size: 0.8rem; line-height: 1.85; color: #4a3a28; box-shadow: var(--shadow); }
+.ai-analysis-title { font-size: 0.64rem; letter-spacing: 0.15em; color: var(--gold); margin-bottom: 8px; font-family: 'DM Mono', monospace; }
+
+/* 履歴・成績 */
+.stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+.calib { width: 100%; border-collapse: collapse; font-size: 0.74rem; font-family: 'DM Mono', monospace; }
+.calib th, .calib td { padding: 6px 4px; border-bottom: 1px solid var(--border2); text-align: right; }
+.calib th:first-child, .calib td:first-child { text-align: left; }
+.calib th { font-size: 0.6rem; color: var(--muted2); font-weight: 400; }
+.history-item { background: white; border: 1px solid var(--border2); border-radius: 4px; padding: 11px 13px; margin-bottom: 8px; cursor: pointer; }
+.hi-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hi-name { font-size: 0.9rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hi-date { font-size: 0.64rem; color: var(--muted2); font-family: 'DM Mono', monospace; flex-shrink: 0; }
+.hi-chips { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+.hi-chip { font-size: 0.68rem; padding: 1px 7px; border-radius: 2px; border: 1px solid rgba(200,146,10,0.4); color: var(--gold); background: var(--gold-light); font-family: 'DM Mono', monospace; }
+.status { font-size: 0.64rem; padding: 1px 6px; border-radius: 2px; font-family: 'DM Mono', monospace; }
+.status.pending { background: var(--paper2); color: var(--muted); }
+.status.win { background: #e8f5e9; color: var(--green); }
+.status.lose { background: #fdf0ee; color: var(--red); }
+.no-data { text-align: center; color: var(--muted2); font-size: 0.82rem; padding: 30px 20px; }
+.settle-box { background: white; border: 2px solid var(--gold2); border-radius: 6px; padding: 14px; margin: 14px 0; }
+.settle-box h3 { font-size: 0.9rem; margin-bottom: 10px; }
+
+@media (max-width: 420px) {
+  .bc-body { grid-template-columns: repeat(2, 1fr); }
+  .bc-cell:nth-child(2) { border-right: none; }
+  .bc-cell:nth-child(n+3) { border-top: 1px solid var(--border2); }
+  .hz-head, .hz-row > summary { grid-template-columns: 20px 1fr 44px 56px 40px 40px; }
+}
+</style>
+</head>
+<body>
+
+<div class="loading-overlay" id="loading">
+  <div class="loading-spinner"></div>
+  <div class="loading-text">AI が分析中...</div>
+  <div class="loading-sub" id="loading-sub">出馬表を読み取っています</div>
+</div>
+
+<div class="header">
+  <div>
+    <div class="header-title">🏇 競馬AI予想</div>
+    <div class="header-sub">MARKET + AI ADJUSTMENT / JRA 単勝・複勝</div>
+  </div>
+  <div class="api-indicator" id="api-dot"></div>
+</div>
+
+<div class="tabs">
+  <div class="tab active" data-tab="predict" onclick="switchTab('predict')">予想する</div>
+  <div class="tab" data-tab="history" onclick="switchTab('history')">履歴・成績</div>
+  <div class="tab" data-tab="setup" onclick="switchTab('setup')">設定</div>
+</div>
+
+<!-- ① 予想 -->
+<div class="screen active" id="screen-predict">
+  <div class="sec">RACES</div>
+  <div id="race-picker"></div>
+
+  <div class="sec">RACE INFO</div>
+  <div class="form-row">
+    <label>レース名・メモ（任意）</label>
+    <input type="text" id="race-name" placeholder="例: 有馬記念 2026.12.27 中山11R">
+  </div>
+  <div class="grid2 form-row">
+    <div>
+      <label>競馬場</label>
+      <select id="track">
+        <option>札幌</option><option>函館</option><option>福島</option><option>新潟</option>
+        <option selected>東京</option><option>中山</option><option>中京</option>
+        <option>京都</option><option>阪神</option><option>小倉</option>
+      </select>
+    </div>
+    <div>
+      <label>芝・ダート</label>
+      <select id="surface"><option>芝</option><option>ダート</option></select>
+    </div>
+  </div>
+  <div class="form-row">
+    <label>開催日</label>
+    <input type="date" id="race-date">
+  </div>
+  <div class="grid2 form-row">
+    <div>
+      <label>距離 (m)</label>
+      <input type="number" id="distance" inputmode="numeric" placeholder="2000">
+    </div>
+    <div>
+      <label>馬場状態</label>
+      <select id="baba"><option>良</option><option>稍重</option><option>重</option><option>不良</option></select>
+    </div>
+  </div>
+
+  <div class="sec">RACE DATA（コピペ）</div>
+  <div class="form-row">
+    <label>上の一覧からレースを選べば貼り付け不要です（出馬表・オッズは自動で取得）。<br>一覧にないレースは、出馬表（馬柱・近走）とオッズをここに貼り付けてください。貼り付けがあればそちらを優先します。</label>
+    <textarea id="race-data" placeholder="出馬表ページのテキストをまるごと貼り付け。&#10;単勝オッズ・複勝オッズ（○.○-○.○）が入っていると精度が上がります。&#10;&#10;馬柱（近走の着順・タイム・通過順）も入れると補正の根拠になります。"></textarea>
+    <div class="hint">💡 オッズが入っていない場合も、結果画面で手入力して再計算できます。</div>
+  </div>
+  <div class="form-row">
+    <label>追加情報・気になる点（任意）</label>
+    <input type="text" id="extra-info" placeholder="例: 内有利の馬場、3番は前走出遅れ">
+  </div>
+  <div class="run-btn-wrap">
+    <button class="btn btn-primary" id="run-btn" onclick="runPrediction()">🔮 AI予想を実行</button>
+  </div>
+  <div id="result-area" style="margin-top:18px"></div>
+</div>
+
+<!-- ② 履歴・成績 -->
+<div class="screen" id="screen-history">
+  <div class="sec">PERFORMANCE</div>
+  <div id="stats-area"></div>
+  <div class="sec">HISTORY</div>
+  <div id="history-list"></div>
+  <div id="history-detail"></div>
+</div>
+
+<!-- ③ 設定 -->
+<div class="screen" id="screen-setup">
+  <div class="sec">API</div>
+  <div class="card">
+    <p>
+      ① <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a> でアカウント作成（claude.ai とは別）<br>
+      ② Billing でクレジットを購入<br>
+      ③ API Keys → Create Key で <code>sk-ant-...</code> をコピーして下に貼り付け
+    </p>
+  </div>
+  <div class="form-row">
+    <label>Anthropic APIキー</label>
+    <input type="password" id="api-key-input" placeholder="sk-ant-..." autocomplete="off">
+    <div class="hint">🔒 このブラウザ内にだけ保存され、Anthropic API 以外には送信されません。</div>
+  </div>
+  <div class="form-row">
+    <label>モデル</label>
+    <select id="p-model" onchange="lsSet(LS_MODEL, this.value)">
+      <option value="claude-opus-5-5">Claude Opus 5.5（高精度・1レース約10〜20円）</option>
+      <option value="claude-sonnet-5-5">Claude Sonnet 5.5（安価・1レース約5〜10円）</option>
+    </select>
+  </div>
+  <button class="btn btn-primary" onclick="saveApiKey()">APIキーを保存</button>
+  <button class="btn btn-secondary" onclick="clearApiKey()">キーを削除</button>
+  <div id="api-status-msg"></div>
+
+  <div class="sec">LEARNED MODEL</div>
+  <div class="card"><p id="model-info"></p></div>
+  <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><input type="checkbox" id="p-usemodel" onchange="saveParams()"> 学習モデルを使う（オフ＝市場確率＋AI補正のみ）</label>
+  <button class="btn btn-secondary" onclick="document.getElementById('model-file').click()">新しい model.json を読み込む</button>
+  <button class="btn btn-secondary" onclick="resetModel()">埋め込みモデルに戻す</button>
+  <input type="file" id="model-file" accept="application/json" style="display:none" onchange="importModel(event)">
+
+  <div class="sec">MODEL PARAMETERS</div>
+  <div class="grid2 form-row">
+    <div><label>α 本命・大穴補正（モデル不使用時）</label><input type="number" step="0.01" id="p-alpha"></div>
+    <div><label>β AI補正の強さ（0で無効）</label><input type="number" step="0.01" id="p-beta"></div>
+  </div>
+  <div class="grid2 form-row">
+    <div><label>補正上限（倍）</label><input type="number" step="0.1" id="p-cap"></div>
+    <div><label>複勝オッズ位置 0=下限 1=上限</label><input type="number" step="0.05" id="p-fukupos"></div>
+  </div>
+  <div class="grid2 form-row">
+    <div><label>単勝 EV閾値</label><input type="number" step="0.01" id="p-thw"></div>
+    <div><label>複勝 EV閾値</label><input type="number" step="0.01" id="p-thp"></div>
+  </div>
+  <div class="grid2 form-row">
+    <div><label>単勝 最低勝率</label><input type="number" step="0.01" id="p-minw"></div>
+    <div><label>複勝 最低複勝率</label><input type="number" step="0.01" id="p-minp"></div>
+  </div>
+  <div class="sec">BANKROLL</div>
+  <div class="grid3 form-row">
+    <div><label>資金（円）</label><input type="number" step="1000" id="p-bank"></div>
+    <div><label>ケリー係数</label><input type="number" step="0.05" id="p-kelly"></div>
+    <div><label>1R上限（資金比）</label><input type="number" step="0.01" id="p-racecap"></div>
+  </div>
+  <button class="btn btn-primary" onclick="saveParams()">パラメータを保存</button>
+  <button class="btn btn-secondary" onclick="resetParams()">初期値に戻す</button>
+  <div id="param-status-msg"></div>
+
+  <div class="sec">DATA</div>
+  <button class="btn btn-secondary" onclick="exportHistory()">履歴をファイルに書き出す</button>
+  <button class="btn btn-secondary" onclick="document.getElementById('import-file').click()">ファイルから履歴を読み込む</button>
+  <input type="file" id="import-file" accept="application/json" style="display:none" onchange="importHistory(event)">
+
+  <div class="sec">LOGIC</div>
+  <div class="card">
+    <p>
+      <b>① 学習モデル：</b>過去のJRA約1.65万レース（2022〜2026年。2021年分は近走成績として使用）で学習した条件付きロジットで勝率を計算。入力は単勝オッズと、AIが読み取った近走5走から作る14個の特徴（着差・休み明け・距離変更・同条件成績・馬体重増減など）。検証（2025年以降の6,423レース）ではオッズのみよりわずかに良い精度で、予測勝率と実際の勝率はよく一致しています。ただし近走成績の多くはオッズに織り込み済みで、これだけで大きな上積みは期待できません。<br><b>② 市場確率（予備）：</b>学習モデルを切った場合や近走が取れない場合は p ∝ (1/オッズ)^α（学習値 α≈1.04）。<br><b>③ AI補正（任意）：</b>6観点（コース・距離／馬場／展開・枠／近走内容／条件変化／状態）の −2〜+2 評価。β を 0 より大きくした時だけ p × e^(β·S) で上乗せします（初期値は0＝使わない）。<br><b>④ 複勝率：</b>ハービル式に2・3着の割引（学習値 λ2≈0.79 / λ3≈0.67）を加えて算出。7頭以下は2着まで、4頭以下は複勝なし。<br>
+      <b>⑤ 買い判断：</b>EV＝確率×オッズ が閾値以上かつ最低確率以上のみ推奨。金額はケリー基準×係数、1レース上限あり。<br>
+      <b>⑥ 答え合わせ：</b>履歴で着順・払戻を入力すると回収率と「AI補正が市場より当たっているか（対数損失）」を集計します。
+    </p>
+  </div>
+</div>
+
+<script>
+'use strict';
+// ================================================================
+// 定数・状態
+// ================================================================
+const LS_KEY = 'keiba_api_key';
+const LS_MODEL = 'keiba_model';
+const LS_PARAMS = 'keiba_params_v2';
+const LS_HIST = 'keiba_history_v2';
+const MAX_HISTORY = 300;
+const LS_MODELJSON = 'keiba_model_json';
+
+// 過去レースから学習した係数（train.py の model.json）。下の行は自動で置き換えられる。
+const EMBEDDED_MODEL = {"version":1,"trained_on":"20220105-20261123","n_races":16543,"features":["log_inv_odds","no_hist","prev_margin","avg_margin3","prev_beat_pop","prev_early","log_rest","long_rest","dist_change","abs_dist_change","surface_switch","same_cond_best","no_same_cond","wdiff_abs","kinryo_change"],"weights":[1.07811,0.17822,-0.00303,0.14227,0.00454,-0.06879,0.04438,-0.1642,0.05314,0.21119,0.01668,0.07289,0.00338,-0.00691,-0.01341],"lambda2":0.805,"lambda3":0.6802,"alpha_market_only":1.0407,"validation":{"test_from":"20250101","n_test":6423,"logloss":{"市場そのまま":1.92463,"市場+α補正":1.92458,"学習モデル":1.9233}}}; // @@MODEL@@
+
+const COURSE_CODE = { 札幌: 1, 函館: 2, 福島: 3, 新潟: 4, 東京: 5, 中山: 6, 中京: 7, 京都: 8, 阪神: 9, 小倉: 10 };
+
+function getModel() {
+  try { const m = JSON.parse(lsGet(LS_MODELJSON, 'null')); if (m && m.weights) return m; } catch {}
+  return EMBEDDED_MODEL;
+}
+
+const DEFAULT_PARAMS = {
+  useModel: true, // 学習モデルを使う
+  alpha: 1.04,   // 本命・大穴バイアス補正（学習モデル不使用時）
+  beta: EMBEDDED_MODEL ? 0 : 0.08, // AI補正スコア1点あたりの強さ（対数）
+  cap: 1.6,      // 市場確率に対する補正の上限倍率
+  fukuPos: 0.25, // 複勝オッズの採用位置（0=下限）
+  thWin: 1.10, thPlace: 1.05,
+  minWin: 0.03, minPlace: 0.15,
+  bank: 10000, kelly: 0.25, raceCap: 0.05,
+};
+const FACTORS = [
+  ['f_course', 'コース距離'],
+  ['f_ground', '馬場'],
+  ['f_pace', '展開枠'],
+  ['f_form', '近走内容'],
+  ['f_change', '条件変化'],
+  ['f_body', '状態'],
+];
+
+let current = null; // 表示中の予想（履歴エントリと同じ形）
+
+// ================================================================
+// ストレージ（失敗しても動くように）
+// ================================================================
+function lsGet(k, def) { try { const v = localStorage.getItem(k); return v === null ? def : v; } catch { return def; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } }
+function lsDel(k) { try { localStorage.removeItem(k); } catch {} }
+function getParams() {
+  try { return { ...DEFAULT_PARAMS, ...JSON.parse(lsGet(LS_PARAMS, '{}')) }; } catch { return { ...DEFAULT_PARAMS }; }
+}
+function getHistory() { try { return JSON.parse(lsGet(LS_HIST, '[]')); } catch { return []; } }
+function setHistory(h) {
+  if (!lsSet(LS_HIST, JSON.stringify(h.slice(0, MAX_HISTORY)))) alert('履歴の保存に失敗しました（容量不足の可能性）');
+}
+function upsertHistory(entry) {
+  const h = getHistory();
+  const i = h.findIndex(x => x.id === entry.id);
+  if (i >= 0) h[i] = entry; else h.unshift(entry);
+  setHistory(h);
+}
+
+// ================================================================
+// ユーティリティ
+// ================================================================
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+const pct = (x, d = 1) => (x == null || isNaN(x)) ? '-' : (x * 100).toFixed(d) + '%';
+const yen = x => Math.round(x).toLocaleString('ja-JP') + '円';
+const num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+function evClass(ev, th) { return ev >= th ? 'ev-buy' : ev >= th - 0.2 ? 'ev-mid' : 'ev-ng'; }
+
+// ================================================================
+// タブ
+// ================================================================
+function switchTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + tab));
+  if (tab === 'history') { renderStats(); renderHistory(); }
+  window.scrollTo(0, 0);
+}
+
+// ================================================================
+// 設定
+// ================================================================
+function getApiKey() { return lsGet(LS_KEY, ''); }
+function updateApiDot() { document.getElementById('api-dot').classList.toggle('ok', !!getApiKey()); }
+function showMsg(id, text, type) {
+  const el = document.getElementById(id);
+  const colors = { error: '#b83020', success: '#1a6030', info: '#7a6a50' };
+  el.style.cssText = `color:${colors[type]};font-size:0.8rem;padding:10px 0`;
+  el.textContent = text;
+}
+function saveApiKey() {
+  const key = document.getElementById('api-key-input').value.trim();
+  lsSet(LS_MODEL, document.getElementById('p-model').value);
+  if (!key) { showMsg('api-status-msg', 'モデルを保存しました', 'success'); return; }
+  if (!key.startsWith('sk-ant')) { showMsg('api-status-msg', '❌ APIキーは sk-ant- で始まる文字列です', 'error'); return; }
+  lsSet(LS_KEY, key);
+  document.getElementById('api-key-input').value = '';
+  document.getElementById('api-key-input').placeholder = '（登録済み）変更する場合のみ入力';
+  updateApiDot();
+  showMsg('api-status-msg', '✅ 保存しました', 'success');
+  loadRaces(false);
+}
+function clearApiKey() {
+  lsDel(LS_KEY); updateApiDot(); renderPicker();
+  document.getElementById('api-key-input').placeholder = 'sk-ant-...';
+  showMsg('api-status-msg', 'キーを削除しました', 'info');
+}
+const PARAM_FIELDS = {
+  alpha: 'p-alpha', beta: 'p-beta', cap: 'p-cap', fukuPos: 'p-fukupos',
+  thWin: 'p-thw', thPlace: 'p-thp', minWin: 'p-minw', minPlace: 'p-minp',
+  bank: 'p-bank', kelly: 'p-kelly', raceCap: 'p-racecap',
+};
+function loadParamsToForm() {
+  const p = getParams();
+  for (const [k, id] of Object.entries(PARAM_FIELDS)) document.getElementById(id).value = p[k];
+  document.getElementById('p-model').value = lsGet(LS_MODEL, 'claude-opus-5-5');
+  document.getElementById('p-usemodel').checked = !!p.useModel;
+  renderModelInfo();
+}
+function renderModelInfo() {
+  const m = getModel();
+  const el = document.getElementById('model-info');
+  if (!m) { el.innerHTML = '学習モデルはまだ入っていません。市場確率＋AI補正で計算します。'; return; }
+  const v = m.validation || {};
+  const ll = v.logloss || {};
+  el.innerHTML = `学習期間 ${esc(m.trained_on)}（${m.n_races}レース）<br>` +
+    (ll['学習モデル'] ? `検証（${esc(v.test_from)}〜、${v.n_test}R）の対数損失：学習モデル ${ll['学習モデル']} ／ 市場+α ${ll['市場+α補正']} ／ 市場そのまま ${ll['市場そのまま']}<br>` : '') +
+    `${lsGet(LS_MODELJSON, '') ? '読み込んだモデルを使用中' : 'HTMLに埋め込まれたモデルを使用中'}`;
+}
+function importModel(ev) {
+  const f = ev.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const m = JSON.parse(r.result);
+      if (!Array.isArray(m.weights) || !Array.isArray(m.features)) throw new Error();
+      lsSet(LS_MODELJSON, JSON.stringify(m)); renderModelInfo(); alert('モデルを読み込みました');
+    } catch { alert('model.json を読み込めませんでした'); }
+    ev.target.value = '';
+  };
+  r.readAsText(f);
+}
+function resetModel() { lsDel(LS_MODELJSON); renderModelInfo(); }
+function saveParams() {
+  const p = { useModel: document.getElementById('p-usemodel').checked };
+  for (const [k, id] of Object.entries(PARAM_FIELDS)) {
+    const v = parseFloat(document.getElementById(id).value);
+    p[k] = isFinite(v) ? v : DEFAULT_PARAMS[k];
+  }
+  p.cap = Math.max(1, p.cap);
+  p.fukuPos = Math.min(1, Math.max(0, p.fukuPos));
+  lsSet(LS_PARAMS, JSON.stringify(p));
+  loadParamsToForm();
+  showMsg('param-status-msg', '✅ 保存しました（次の計算から反映）', 'success');
+}
+function resetParams() { lsDel(LS_PARAMS); loadParamsToForm(); showMsg('param-status-msg', '初期値に戻しました', 'info'); }
+
+// ================================================================
+// 確率モデル（ここはAIを使わず決定的に計算）
+// ================================================================
+function normalize(arr) { const s = arr.reduce((a, b) => a + b, 0); return s > 0 ? arr.map(x => x / s) : arr; }
+
+// 市場確率：p ∝ (1/odds)^α
+function marketProbs(odds, alpha) { return normalize(odds.map(o => Math.pow(1 / o, alpha))); }
+
+// AI補正：p × exp(β·S)、市場確率の [1/cap, cap] 倍に制限
+function adjustedProbs(pm, scores, beta, cap) {
+  let p = normalize(pm.map((x, i) => x * Math.exp(beta * scores[i])));
+  for (let it = 0; it < 5; it++) {
+    p = normalize(p.map((x, i) => Math.min(pm[i] * cap, Math.max(pm[i] / cap, x))));
+  }
+  return p;
+}
+
+// 着順内確率（ハービル式＋2・3着割引 Lo & Bacon-Shone）
+function placeProbs(p, places, lam2 = 0.81, lam3 = 0.65) {
+  const n = p.length;
+  const res = new Array(n).fill(0);
+  if (places <= 0) return res;
+  const s2 = normalize(p.map(x => Math.pow(x, lam2)));
+  const s3 = normalize(p.map(x => Math.pow(x, lam3)));
+  for (let i = 0; i < n; i++) {
+    let p1 = p[i], p2 = 0, p3 = 0;
+    for (let j = 0; j < n; j++) {
+      if (j === i) continue;
+      const pj = p[j], d2 = 1 - s2[j];
+      if (d2 <= 0) continue;
+      p2 += pj * s2[i] / d2;
+      if (places >= 3) {
+        for (let k = 0; k < n; k++) {
+          if (k === i || k === j) continue;
+          const d3 = 1 - s3[j] - s3[k];
+          if (d3 <= 0) continue;
+          p3 += pj * (s2[k] / d2) * (s3[i] / d3);
+        }
+      }
+    }
+    res[i] = Math.min(1, p1 + p2 + (places >= 3 ? p3 : 0));
+  }
+  return res;
+}
+
+function kellyFraction(prob, odds) { return odds > 1 ? Math.max(0, (prob * odds - 1) / (odds - 1)) : 0; }
+
+// エントリ（AI読み取り結果）から確率・EV・買い目を計算
+function computeEntry(entry, params) {
+  const P = params;
+  const horses = entry.horses;
+  const active = horses.filter(h => !h.scratched && h.win_odds > 1);
+  const n = active.length;
+  const places = n >= 8 ? 3 : n >= 5 ? 2 : 0;
+  horses.forEach(h => { h.calc = null; });
+
+  const M = P.useModel ? getModel() : null;
+  entry.modelUsed = !!(M && active.every(h => h.feat && typeof h.feat === 'object'));
+  if (n >= 2) {
+    const odds = active.map(h => h.win_odds);
+    const scores = active.map(h => FACTORS.reduce((s, [k]) => s + (h[k] || 0), 0));
+    let pm, base, lam2 = 0.81, lam3 = 0.65;
+    if (entry.modelUsed) {
+      // 学習モデル：softmax(w・x)。x[0]=log(1/オッズ)、残りは馬柱から作った特徴量
+      pm = marketProbs(odds, M.alpha_market_only || 1);
+      const zs = active.map(h => M.features.reduce((s, name, k) =>
+        s + (name === 'log_inv_odds' ? Math.log(1 / h.win_odds) : (h.feat[name] ?? 0)) * (M.weights[k] || 0), 0));
+      const zmax = Math.max(...zs);
+      base = normalize(zs.map(z => Math.exp(z - zmax)));
+      lam2 = M.lambda2 || lam2; lam3 = M.lambda3 || lam3;
+    } else {
+      pm = marketProbs(odds, P.alpha);
+      base = pm;
+    }
+    const pa = P.beta ? adjustedProbs(base, scores, P.beta, P.cap) : base;
+    const plm = placeProbs(pm, places, lam2, lam3);
+    const pla = placeProbs(pa, places, lam2, lam3);
+    active.forEach((h, i) => {
+      const fMin = h.fuku_min > 0 ? h.fuku_min : 0;
+      const fMax = h.fuku_max >= fMin ? h.fuku_max : fMin;
+      const fuku = fMin > 0 ? fMin + P.fukuPos * (fMax - fMin) : 0;
+      h.calc = {
+        score: scores[i], pm: pm[i], p: pa[i], plm: plm[i], pl: pla[i],
+        fuku, evWin: pa[i] * h.win_odds, evPlace: fuku > 0 ? pla[i] * fuku : 0,
+      };
+    });
+  }
+
+  // 買い目
+  const bets = [];
+  active.forEach(h => {
+    const c = h.calc; if (!c) return;
+    if (c.evWin >= P.thWin && c.p >= P.minWin) {
+      bets.push({ type: 'win', num: h.num, name: h.name, prob: c.p, odds: h.win_odds, ev: c.evWin, f: kellyFraction(c.p, h.win_odds) });
+    }
+    if (places > 0 && c.fuku > 1 && c.evPlace >= P.thPlace && c.pl >= P.minPlace) {
+      bets.push({ type: 'place', num: h.num, name: h.name, prob: c.pl, odds: c.fuku, ev: c.evPlace, f: kellyFraction(c.pl, c.fuku) });
+    }
+  });
+  // 賭け金：ケリー×係数、100円単位、1レース上限
+  bets.forEach(b => { b.raw = P.bank * P.kelly * b.f; });
+  const total = bets.reduce((s, b) => s + b.raw, 0);
+  const capYen = P.bank * P.raceCap;
+  const scale = total > capYen && total > 0 ? capYen / total : 1;
+  bets.forEach(b => { b.stake = Math.max(100, Math.floor(b.raw * scale / 100) * 100); delete b.raw; });
+  bets.sort((a, b) => b.ev - a.ev);
+
+  entry.places = places;
+  entry.activeCount = n;
+  entry.bets = bets;
+  entry.paramsUsed = { ...P };
+  return entry;
+}
+
+// ================================================================
+// AI呼び出し（読み取り＋6観点の評価のみ）
+// ================================================================
+const FACTOR_ENUM = { type: 'integer', enum: [-2, -1, 0, 1, 2] };
+const NUM_OR_NULL = { anyOf: [{ type: 'number' }, { type: 'null' }] };
+const INT_OR_NULL = { anyOf: [{ type: 'integer' }, { type: 'null' }] };
+const PAST_RUN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['date', 'track', 'surface', 'distance', 'field', 'fin', 'pop', 'margin', 'first_corner', 'kinryo'],
+  properties: {
+    date: { type: 'string', description: 'YYYYMMDD' },
+    track: { type: 'string', enum: [...Object.keys(COURSE_CODE), '地方・海外'] },
+    surface: { type: 'string', enum: ['芝', 'ダ', '障'] },
+    distance: { type: 'integer' },
+    field: INT_OR_NULL,
+    fin: { type: 'integer', description: '着順。中止・除外・失格は0' },
+    pop: INT_OR_NULL,
+    margin: { ...NUM_OR_NULL, description: '勝ち馬とのタイム差(秒)。馬柱の (0.3) の値。勝った場合は2着との差のマイナス値' },
+    first_corner: { ...INT_OR_NULL, description: '通過順の最初の数字' },
+    kinryo: NUM_OR_NULL,
+  },
+};
+const RESPONSE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['race_title', 'track_condition', 'pace_forecast', 'horses', 'analysis'],
+  properties: {
+    race_title: { type: 'string', description: 'テキストから読み取れたレース名。なければ空文字' },
+    track_condition: { type: 'string', enum: ['良', '稍重', '重', '不良', '不明'], description: 'テキストに書かれた今回の馬場状態。書かれていなければ不明' },
+    pace_forecast: { type: 'string', enum: ['スロー', 'ミドル', 'ハイ', '不明'] },
+    horses: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['num', 'name', 'jockey', 'win_odds', 'fuku_min', 'fuku_max', 'scratched', 'kinryo', 'wdiff', 'past_runs',
+                   'f_course', 'f_ground', 'f_pace', 'f_form', 'f_change', 'f_body', 'reason'],
+        properties: {
+          num: { type: 'integer', description: '馬番' },
+          name: { type: 'string' },
+          jockey: { type: 'string' },
+          win_odds: { type: 'number', description: '単勝オッズ。記載がなければ0' },
+          fuku_min: { type: 'number', description: '複勝オッズ下限。記載がなければ0' },
+          fuku_max: { type: 'number', description: '複勝オッズ上限。記載がなければ0' },
+          scratched: { type: 'boolean', description: '出走取消・除外ならtrue' },
+          kinryo: { ...NUM_OR_NULL, description: '今回の斤量' },
+          wdiff: { ...INT_OR_NULL, description: '今回の馬体重の増減。未発表ならnull' },
+          past_runs: { type: 'array', items: PAST_RUN_SCHEMA, description: '馬柱の近走（新しい順・最大5走）。記載がなければ空配列' },
+          f_course: FACTOR_ENUM, f_ground: FACTOR_ENUM, f_pace: FACTOR_ENUM,
+          f_form: FACTOR_ENUM, f_change: FACTOR_ENUM, f_body: FACTOR_ENUM,
+          reason: { type: 'string', description: '補正の根拠を1〜2文。補正なしなら短く' },
+        },
+      },
+    },
+    analysis: { type: 'string', description: '展開予想とリスク要因を150〜200字' },
+  },
+};
+
+const SYSTEM_PROMPT = `あなたはJRA（中央競馬）の出馬表を読み取り、オッズに対する「補正」を評価するアナリストです。
+
+勝率そのものは出さないでください。勝率は単勝オッズから計算済みで、あなたの評価はそこに小さな補正として加えられます。
+オッズには人気・前走着順・騎手の知名度などがすでに織り込まれています。それらを理由に加点・減点すると二重計上になるので避けてください。
+あなたの役割は「市場が見落としていそうな点」だけを拾うことです。
+
+各馬について次の6観点を -2〜+2 の整数で評価してください（0 = 市場評価どおり・根拠なし）。
+- f_course: 今回のコース・距離への適性（同条件・類似条件の実績、距離延長短縮の向き不向き）
+- f_ground: 今回の馬場状態への適性（重・不良の実績、芝/ダートの向き不向き）
+- f_pace: 予想される展開と脚質・枠順の噛み合い
+- f_form: 着順に表れない近走内容（不利・出遅れ・展開不向きでの好内容、逆に恵まれた好走）
+- f_change: 前走からの条件変化（不向き条件で大敗→適条件に戻る は＋、逆は−、クラス・斤量の変化）
+- f_body: 状態（休み明け、馬体重の大幅増減、ローテーション）
+
+ルール:
+- 根拠がテキストにない観点は必ず0。大半の馬の大半の観点は0になるのが普通です。
+- ±2 は明確で強い根拠がある場合だけに使ってください。
+- あなた自身の記憶にある馬の情報は古い可能性があるため、テキストと矛盾する場合はテキストを優先し、記憶だけを根拠に±2は付けないこと。
+- オッズは貼り付けテキストから正確に転記してください。推測で埋めず、なければ0。
+- 取消・除外の馬は scratched=true。
+- past_runs には馬柱の近走を新しい順に最大5走、テキストに書かれている値をそのまま転記してください（日付・競馬場・芝/ダ/障・距離・頭数・着順・人気・勝ち馬とのタイム差・最初のコーナー通過順・斤量）。読み取れない項目は null。馬柱がなければ空配列。地方・海外のレースは track を「地方・海外」に。
+- 馬番順に全頭を出力してください。reason と analysis は日本語で簡潔に。
+- ページの取得を指示された場合は、web_fetch で取得した内容を「テキスト」として扱い、上のルールに従ってください。取得できなかった情報は推測で埋めないでください。`;
+
+function buildUserMessage(meta, raceData, extra) {
+  return `【レース条件】
+レース: ${meta.raceName}
+開催日: ${meta.date || '不明'}
+コース: ${meta.track} ${meta.surface}${meta.distance ? meta.distance + 'm' : ''}
+馬場状態: ${meta.baba}
+${extra ? '補足: ' + extra + '\n' : ''}
+【出馬表・オッズ（貼り付けテキスト）】
+<race_text>
+${raceData}
+</race_text>`;
+}
+
+const NK = 'https://race.netkeiba.com';
+function buildFetchMessage(meta, raceId, extra) {
+  return `【レース条件】
+レース: ${meta.raceName}
+開催日: ${meta.date || '不明'}
+コース: ${meta.track} ${meta.surface}${meta.distance ? meta.distance + 'm' : ''}
+${extra ? '補足: ' + extra + '\n' : ''}
+【データ】
+次の3つのページを web_fetch で取得して読み取ってください（race_id=${raceId}）。
+- 馬柱（近5走・騎手・斤量）: ${NK}/race/shutuba_past.html?race_id=${raceId}
+- 出馬表（馬番・馬体重・取消・馬場状態）: ${NK}/race/shutuba.html?race_id=${raceId}
+- 単勝・複勝オッズ（JSON）: ${NK}/api/api_get_jra_odds.html?race_id=${raceId}&type=1&action=init
+オッズのJSONでは、odds の "1" が単勝（馬番 → [オッズ, …]）、"2" が複勝（馬番 → [下限, 上限, …]）です。
+オッズが未発売・取得できない場合は 0 にしてください。馬場状態は出馬表に書かれていればそれを、なければ「不明」。`;
+}
+
+// ストリーミング応答（SSE）を1つのメッセージに組み立てる。
+// 長い処理でも途中でデータが流れ続けるので、iPad の Safari が通信を打ち切らない。
+async function readStream(res) {
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '', msg = null;
+  const blocks = [], partial = {};
+  const handle = ev => {
+    switch (ev.type) {
+      case 'message_start': msg = { ...ev.message, content: [] }; break;
+      case 'content_block_start': blocks[ev.index] = { ...ev.content_block }; partial[ev.index] = ''; break;
+      case 'content_block_delta': {
+        const b = blocks[ev.index], d = ev.delta;
+        if (!b) break;
+        if (d.type === 'text_delta') b.text = (b.text || '') + d.text;
+        else if (d.type === 'thinking_delta') b.thinking = (b.thinking || '') + d.thinking;
+        else if (d.type === 'signature_delta') b.signature = (b.signature || '') + d.signature;
+        else if (d.type === 'input_json_delta') partial[ev.index] += d.partial_json;
+        else if (d.type === 'citations_delta') (b.citations = b.citations || []).push(d.citation);
+        break;
+      }
+      case 'content_block_stop': {
+        const b = blocks[ev.index];
+        if (b && partial[ev.index]) { try { b.input = JSON.parse(partial[ev.index]); } catch {} }
+        break;
+      }
+      case 'message_delta':
+        if (msg) { Object.assign(msg, ev.delta || {}); if (ev.usage) msg.usage = { ...(msg.usage || {}), ...ev.usage }; }
+        break;
+      case 'error': throw Object.assign(new Error(ev.error?.message || 'ストリーム中にエラー'), { apiStatus: ev.error?.type === 'overloaded_error' ? 529 : 500 });
+    }
+  };
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+      const data = chunk.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trim()).join('');
+      if (data) { try { handle(JSON.parse(data)); } catch (e) { if (e.apiStatus) throw e; } }
+    }
+    if (done) break;
+  }
+  if (!msg) throw Object.assign(new Error('応答が途中で切れました'), { apiStatus: 500 });
+  msg.content = blocks.filter(Boolean);
+  return msg;
+}
+
+// Claude API 呼び出し（フォールバック付き・サーバーツールの pause_turn は続きを要求）
+// サーバー側エラー（5xx）のときは、Web取得を簡易版ツールに切り替えて1回だけ再試行する
+const WEB_FETCH_SIMPLE = 'web_fetch_20250910';
+async function callApi(apiKey, body, useFallbacks = true) {
+  const headers = {
+    'Content-Type': 'application/json',
+    'x-api-key': apiKey,
+    'anthropic-version': '2026-10-21',
+    'anthropic-dangerous-direct-browser-access': 'true',
+  };
+  const req = { ...body, stream: true };
+  if (useFallbacks) {
+    req.fallbacks = 'default';
+    headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+  }
+  const canSimplify = (body.tools || []).some(t => t.name === 'web_fetch' && t.type !== WEB_FETCH_SIMPLE);
+  const simplified = () => ({ ...body, tools: body.tools.map(t => t.name === 'web_fetch'
+    ? { type: WEB_FETCH_SIMPLE, name: 'web_fetch', max_uses: t.max_uses, allowed_domains: t.allowed_domains } : t) });
+  let messages = [...body.messages];
+  let containerId = null;
+  for (let turn = 0; turn < 6; turn++) {
+    if (containerId) req.container = containerId; // 一時停止後は同じ実行環境で続ける
+    let res;
+    try {
+      res = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers, body: JSON.stringify({ ...req, messages }) });
+    } catch (e) {
+      throw new Error(`APIに接続できませんでした（${e.message || e}）。時間をおいて再実行してください。`);
+    }
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try { const e = await res.json(); if (e.error?.message) msg += ': ' + e.error.message; } catch {}
+      // フォールバック機能が使えない環境なら外して再試行
+      if (useFallbacks && turn === 0 && res.status === 400 && /fallback|beta/i.test(msg)) return callApi(apiKey, body, false);
+      // サーバー側エラー → 簡易版のWeb取得ツールで最初からやり直す
+      if (res.status >= 500 && canSimplify) return callApi(apiKey, simplified(), false);
+      if (res.status === 401) msg += '（APIキーが正しくありません）';
+      if (res.status === 429) msg += '（混雑またはレート制限。少し待って再実行してください）';
+      if (res.status === 529 || res.status >= 500) msg += '（API側の一時的な障害。少し待って再実行してください）';
+      throw new Error(msg);
+    }
+    let data;
+    try {
+      data = await readStream(res);
+    } catch (e) {
+      if (e.apiStatus && canSimplify) return callApi(apiKey, simplified(), false);
+      throw new Error(e.apiStatus ? `API側のエラー: ${e.message}（少し待って再実行してください）`
+        : `応答の受信中に通信が切れました（${e.message || e}）。もう一度実行してください。`);
+    }
+    if (data.container?.id) containerId = data.container.id;
+    if (data.stop_reason === 'pause_turn') { messages = [...messages, { role: 'assistant', content: data.content }]; continue; }
+    return data;
+  }
+  throw new Error('AIの処理が終わりませんでした。もう一度実行してください。');
+}
+
+function parseJsonReply(data, tooLongMsg) {
+  if (data.stop_reason === 'refusal') throw new Error('AIが回答を控えました。内容を見直して再実行してください。');
+  if (data.stop_reason === 'max_tokens') throw new Error(tooLongMsg);
+  const texts = (data.content || []).filter(c => c.type === 'text').map(c => c.text);
+  // ツール使用前の前置き文が混ざることがあるので、最後の文章から順に試す
+  for (const t of [texts[texts.length - 1], texts.join('')]) {
+    try { if (t) return JSON.parse(t); } catch {}
+  }
+  throw new Error('AIの回答を読み取れませんでした。もう一度実行してください。');
+}
+
+async function callClaude(apiKey, model, meta, raceData, extra, raceId) {
+  const fetchMode = !raceData && !!raceId;
+  const body = {
+    model,
+    max_tokens: 16000,
+    system: SYSTEM_PROMPT,
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: RESPONSE_SCHEMA } },
+    messages: [{ role: 'user', content: fetchMode ? buildFetchMessage(meta, raceId, extra) : buildUserMessage(meta, raceData, extra) }],
+  };
+  if (fetchMode) body.tools = [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5, allowed_domains: ['race.netkeiba.com'] }];
+  const data = await callApi(apiKey, body);
+  return parseJsonReply(data, fetchMode
+    ? '回答が長すぎて途中で切れました。もう一度実行してください。'
+    : '回答が長すぎて途中で切れました。貼り付けテキストを出馬表部分だけに絞って再実行してください。');
+}
+
+// ================================================================
+// 今日・近日のレース一覧（netkeiba から取得）
+// ================================================================
+const LS_RACES = 'keiba_races_v1';
+const TRACK_BY_CODE = Object.fromEntries(Object.entries(COURSE_CODE).map(([k, v]) => [v, k]));
+const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+let raceList = null, raceListLoading = false, raceListError = '';
+let pickerDate = null, pickerTrack = null, selectedRace = null;
+
+function ymdOf(d) { return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; }
+function dateLabel(s) {
+  const d = new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8));
+  return `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`;
+}
+function upcomingDates(n) {
+  const out = [], d = new Date();
+  for (let i = 0; i < n; i++) { out.push(ymdOf(d)); d.setDate(d.getDate() + 1); }
+  return out;
+}
+
+const RACE_LIST_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['races', 'note'],
+  properties: {
+    races: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['race_id', 'date', 'race_no', 'name', 'start_time', 'surface', 'distance', 'field'],
+        properties: {
+          race_id: { type: 'string', description: 'URL中の race_id=の12桁の数字' },
+          date: { type: 'string', description: '開催日 YYYYMMDD' },
+          race_no: { type: 'integer' },
+          name: { type: 'string', description: 'レース名' },
+          start_time: { type: 'string', description: '発走時刻 HH:MM。不明なら空文字' },
+          surface: { type: 'string', enum: ['芝', 'ダート', '障害'] },
+          distance: { type: 'integer' },
+          field: { ...INT_OR_NULL, description: '頭数。不明なら null' },
+        },
+      },
+    },
+    note: { type: 'string', description: '取得できなかったページがあれば短く。なければ空文字' },
+  },
+};
+
+function buildRaceListMessage() {
+  const dates = upcomingDates(7);
+  const months = [...new Set(dates.map(s => s.slice(0, 6)))];
+  const calUrls = months.map(m => `- ${NK}/top/calendar.html?year=${+m.slice(0, 4)}&month=${+m.slice(4, 6)}`).join('\n');
+  const listUrls = dates.map(s => `- ${dateLabel(s)}: ${NK}/top/race_list_sub.html?kaisai_date=${s}`).join('\n');
+  return `${dateLabel(dates[0])}から${dateLabel(dates[dates.length - 1])}までに行われるJRA（中央競馬）のレース一覧を作ってください。
+
+手順:
+1. 次の開催カレンダーを web_fetch で取得し、この期間の開催日（kaisai_date=YYYYMMDD へのリンクがある日）を確かめる。
+${calUrls}
+2. 期間内の開催日のうち早い順に最大3日分だけ、次の一覧ページから該当する日付のものを取得する（開催日でない日は取得しない）。
+${listUrls}
+3. 取得したページに載っている各レースの race_id・レース番号・レース名・発走時刻・芝/ダート/障害・距離・頭数を races に入れる。ページにないレースは作らない。
+
+期間内に開催がなければ races は空配列にしてください。`;
+}
+
+function sanitizeRaceList(list) {
+  const today = ymdOf(new Date());
+  const seen = new Set();
+  return (list || []).map(r => {
+    const id = String(r.race_id || '').replace(/\D/g, '');
+    const track = TRACK_BY_CODE[+id.slice(4, 6)];
+    return {
+      race_id: id, track,
+      date: String(r.date || '').replace(/\D/g, ''),
+      race_no: +id.slice(10, 12) || Math.round(num(r.race_no)),
+      name: String(r.name || '').trim(),
+      start_time: String(r.start_time || '').trim(),
+      surface: r.surface,
+      distance: Math.round(num(r.distance)),
+      field: r.field == null ? null : Math.round(num(r.field)),
+    };
+  }).filter(r => /^\d{12}$/.test(r.race_id) && r.track && /^\d{8}$/.test(r.date) && r.date >= today
+      && (r.surface === '芝' || r.surface === 'ダート') && !seen.has(r.race_id) && seen.add(r.race_id))
+    .sort((a, b) => (a.date + String(COURSE_CODE[a.track]).padStart(2, '0') + String(a.race_no).padStart(2, '0'))
+      .localeCompare(b.date + String(COURSE_CODE[b.track]).padStart(2, '0') + String(b.race_no).padStart(2, '0')));
+}
+
+async function loadRaces(force) {
+  const apiKey = getApiKey();
+  if (!apiKey || raceListLoading) { renderPicker(); return; }
+  const today = ymdOf(new Date());
+  if (!force) {
+    try {
+      const c = JSON.parse(lsGet(LS_RACES, 'null'));
+      if (c && c.day === today && Array.isArray(c.races)) { raceList = sanitizeRaceList(c.races); renderPicker(); return; }
+    } catch {}
+  }
+  raceListLoading = true; raceListError = ''; renderPicker();
+  try {
+    const data = await callApi(apiKey, {
+      model: lsGet(LS_MODEL, 'claude-opus-5-5'),
+      max_tokens: 16000,
+      system: 'あなたは netkeiba のページから JRA のレース一覧を正確に抜き出す係です。ページに書かれていない情報は作らないでください。',
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: RACE_LIST_SCHEMA } },
+      tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 6, allowed_domains: ['race.netkeiba.com'] }],
+      messages: [{ role: 'user', content: buildRaceListMessage() }],
+    });
+    const out = parseJsonReply(data, 'レース一覧が長すぎて途中で切れました。もう一度更新してください。');
+    raceList = sanitizeRaceList(out.races);
+    if (!raceList.length && out.note) raceListError = out.note;
+    lsSet(LS_RACES, JSON.stringify({ day: today, fetchedAt: Date.now(), races: raceList }));
+  } catch (e) {
+    raceListError = e.message;
+  } finally {
+    raceListLoading = false;
+    renderPicker();
+  }
+}
+
+function renderPicker() {
+  const el = document.getElementById('race-picker');
+  if (!el) return;
+  const head = (status, btn = true) => `<div class="picker-head"><div class="picker-status">${status}</div>${btn
+    ? `<button class="btn btn-secondary btn-small" style="width:auto" onclick="loadRaces(true)" ${raceListLoading ? 'disabled' : ''}>↻ 更新</button>` : ''}</div>`;
+  if (!getApiKey()) { el.innerHTML = head('⚙️ 設定タブでAPIキーを登録すると、今日・近日のレース一覧がここに出ます。', false); return; }
+  if (raceListLoading) { el.innerHTML = head('netkeiba からレース一覧を取得中…（30秒〜1分ほど）'); return; }
+  if (!raceList) { el.innerHTML = head(raceListError ? `<span style="color:var(--red)">⚠️ ${esc(raceListError)}</span>` : 'レース一覧はまだありません。'); return; }
+  if (!raceList.length) {
+    el.innerHTML = head(raceListError ? `<span style="color:var(--red)">⚠️ ${esc(raceListError)}</span>` : '今日から1週間以内に開催予定のレースは見つかりませんでした。');
+    return;
+  }
+  const dates = [...new Set(raceList.map(r => r.date))];
+  if (!dates.includes(pickerDate)) pickerDate = dates[0];
+  const tracks = [...new Set(raceList.filter(r => r.date === pickerDate).map(r => r.track))];
+  if (!tracks.includes(pickerTrack)) pickerTrack = tracks[0];
+  const races = raceList.filter(r => r.date === pickerDate && r.track === pickerTrack);
+  el.innerHTML = head(`タップで選んで「予想」。出馬表とオッズはその場で取得します。${raceListError ? `<br><span style="color:var(--red)">⚠️ ${esc(raceListError)}</span>` : ''}`)
+    + `<div class="chips">${dates.map(d => `<div class="chip ${d === pickerDate ? 'active' : ''}" onclick="pickDate('${d}')">${dateLabel(d)}</div>`).join('')}</div>`
+    + `<div class="chips">${tracks.map(t => `<div class="chip ${t === pickerTrack ? 'active' : ''}" onclick="pickTrack('${esc(t)}')">${esc(t)}</div>`).join('')}</div>`
+    + races.map(r => {
+      const sel = selectedRace && selectedRace.race_id === r.race_id;
+      return `<div class="race-item ${sel ? 'sel' : ''}">
+        <div class="race-row" onclick="selectRace('${r.race_id}')">
+          <div class="race-no">${r.race_no}R</div>
+          <div class="race-main"><div class="race-name">${esc(r.name || '（レース名不明）')}</div>
+            <div class="race-sub">${esc(r.start_time || '--:--')} ${esc(r.surface)}${r.distance || ''}m${r.field ? ' ' + r.field + '頭' : ''}</div></div>
+        </div>
+        ${sel ? `<div class="race-go"><button class="btn btn-primary" onclick="runPrediction()">🔮 このレースを予想</button></div>` : ''}
+      </div>`;
+    }).join('');
+}
+function pickDate(d) { pickerDate = d; pickerTrack = null; renderPicker(); }
+function pickTrack(t) { pickerTrack = t; renderPicker(); }
+function selectRace(id) {
+  const r = (raceList || []).find(x => x.race_id === id);
+  if (!r) return;
+  selectedRace = selectedRace && selectedRace.race_id === id ? null : r;
+  if (selectedRace) {
+    document.getElementById('race-name').value = `${r.track}${r.race_no}R ${r.name}`.trim();
+    document.getElementById('track').value = r.track;
+    document.getElementById('surface').value = r.surface;
+    document.getElementById('distance').value = r.distance || '';
+    document.getElementById('race-date').value = `${r.date.slice(0, 4)}-${r.date.slice(4, 6)}-${r.date.slice(6, 8)}`;
+    document.getElementById('race-data').value = ''; // 前のレースの貼り付けが残らないように
+  }
+  renderPicker();
+}
+
+// 馬柱の近走 → 学習モデルの特徴量（train.py の features() と同じ計算）
+function ymdToDays(s) {
+  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(String(s || '').replace(/[^\d]/g, ''));
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 : null;
+}
+function buildFeatures(h, race) {
+  const clipM = m => (m == null || !isFinite(m)) ? null : Math.min(3, Math.max(0, m));
+  const f = { no_hist: 0, prev_margin: 0, avg_margin3: 0, prev_beat_pop: 0, prev_early: 0, log_rest: 0, long_rest: 0,
+    dist_change: 0, abs_dist_change: 0, surface_switch: 0, same_cond_best: 0, no_same_cond: 0, wdiff_abs: 0, kinryo_change: 0 };
+  f.wdiff_abs = h.wdiff != null ? Math.abs(h.wdiff) / 10 : 0;
+  const raceDay = ymdToDays(race.date);
+  const surf = race.surface === 'ダート' ? 'ダ' : race.surface;
+  // 学習データと揃えるため、JRAの平地・完走したレースだけを使う
+  const past = (h.past_runs || [])
+    .filter(r => COURSE_CODE[r.track] && (r.surface === '芝' || r.surface === 'ダ') && r.fin > 0 && r.distance > 0 && ymdToDays(r.date) != null && (raceDay == null || ymdToDays(r.date) < raceDay))
+    .sort((a, b) => ymdToDays(a.date) - ymdToDays(b.date))
+    .slice(-5);
+  if (!past.length) { f.no_hist = 1; f.same_cond_best = 1; f.no_same_cond = 1; return f; }
+  const p = past[past.length - 1];
+  const pm = clipM(p.margin);
+  f.prev_margin = pm ?? 1.0;
+  const ms = past.slice(-3).map(r => clipM(r.margin)).filter(x => x != null);
+  f.avg_margin3 = ms.length ? ms.reduce((a, b) => a + b, 0) / ms.length : 1.0;
+  if (p.pop && p.field) f.prev_beat_pop = (p.pop - p.fin) / p.field;
+  f.prev_early = (p.first_corner && p.field) ? p.first_corner / p.field : 0.5;
+  const d = raceDay != null ? Math.max(7, raceDay - ymdToDays(p.date)) : 28;
+  f.log_rest = Math.log(d / 28);
+  f.long_rest = d >= 180 ? 1 : 0;
+  const dist = num(race.distance);
+  if (dist > 0) { f.dist_change = Math.log(dist / p.distance); f.abs_dist_change = Math.abs(f.dist_change); }
+  f.surface_switch = p.surface !== surf ? 1 : 0;
+  const same = past.filter(r => COURSE_CODE[r.track] === COURSE_CODE[race.track] && r.surface === surf
+    && dist > 0 && Math.abs(r.distance - dist) <= 200).map(r => clipM(r.margin)).filter(x => x != null);
+  if (same.length) f.same_cond_best = Math.min(...same); else { f.same_cond_best = 1; f.no_same_cond = 1; }
+  if (h.kinryo && p.kinryo) f.kinryo_change = h.kinryo - p.kinryo;
+  return f;
+}
+
+function sanitizeAiHorses(list) {
+  const clampF = v => { const n = Math.round(num(v)); return Math.max(-2, Math.min(2, n)); };
+  const seen = new Set();
+  return (list || []).map(h => {
+    const o = {
+      num: Math.round(num(h.num)), name: String(h.name || ''), jockey: String(h.jockey || ''),
+      win_odds: num(h.win_odds), fuku_min: num(h.fuku_min), fuku_max: num(h.fuku_max),
+      scratched: !!h.scratched, reason: String(h.reason || ''),
+      kinryo: h.kinryo == null ? null : num(h.kinryo),
+      wdiff: h.wdiff == null ? null : Math.round(num(h.wdiff)),
+      past_runs: Array.isArray(h.past_runs) ? h.past_runs.map(r => ({
+        date: String(r.date || ''), track: String(r.track || ''), surface: String(r.surface || ''),
+        distance: Math.round(num(r.distance)), field: r.field == null ? null : Math.round(num(r.field)),
+        fin: Math.round(num(r.fin)), pop: r.pop == null ? null : Math.round(num(r.pop)),
+        margin: r.margin == null ? null : num(r.margin),
+        first_corner: r.first_corner == null ? null : Math.round(num(r.first_corner)),
+        kinryo: r.kinryo == null ? null : num(r.kinryo),
+      })) : [],
+    };
+    FACTORS.forEach(([k]) => { o[k] = clampF(h[k]); });
+    return o;
+  }).filter(h => h.num > 0 && !seen.has(h.num) && seen.add(h.num)).sort((a, b) => a.num - b.num);
+}
+
+// ================================================================
+// 予想実行
+// ================================================================
+async function runPrediction() {
+  const apiKey = getApiKey();
+  if (!apiKey) { alert('⚙️ まず「設定」タブでAPIキーを登録してください'); switchTab('setup'); return; }
+  const raceData = document.getElementById('race-data').value.trim();
+  if (!raceData && !selectedRace) { alert('上の一覧からレースを選ぶか、出馬表データを貼り付けてください'); return; }
+  const raceId = raceData ? null : selectedRace.race_id;
+
+  const meta = {
+    raceName: document.getElementById('race-name').value.trim(),
+    track: document.getElementById('track').value,
+    surface: document.getElementById('surface').value,
+    distance: document.getElementById('distance').value.trim(),
+    baba: document.getElementById('baba').value,
+    date: (document.getElementById('race-date').value || '').replace(/-/g, ''),
+  };
+  if (raceId) meta.raceId = raceId;
+  const extra = document.getElementById('extra-info').value.trim();
+  const model = lsGet(LS_MODEL, 'claude-opus-5-5');
+
+  showLoading(true, raceId ? FETCH_LOADING : null);
+  const area = document.getElementById('result-area');
+  area.innerHTML = '';
+  try {
+    const ai = await callClaude(apiKey, model, meta, raceData, extra, raceId);
+    if (raceId && ['良', '稍重', '重', '不良'].includes(ai.track_condition)) {
+      meta.baba = ai.track_condition;
+      document.getElementById('baba').value = ai.track_condition;
+    }
+    const horses = sanitizeAiHorses(ai.horses);
+    if (!horses.length) throw new Error(raceId
+      ? '出馬表を取得できませんでした。出馬表がまだ出ていないか、netkeiba から取得できなかった可能性があります。出馬表を貼り付けて実行してください。'
+      : '出走馬を読み取れませんでした。貼り付けテキストを確認してください。');
+    horses.forEach(h => {
+      h.feat = buildFeatures(h, meta);
+      h.nPast = h.past_runs.length;
+      delete h.past_runs; // 履歴の容量節約（特徴量だけ残す）
+    });
+    const entry = {
+      id: Date.now(),
+      date: new Date().toISOString(),
+      meta: { ...meta, raceName: meta.raceName || ai.race_title || 'レース' },
+      model,
+      pace: ai.pace_forecast || '不明',
+      analysis: ai.analysis || '',
+      horses,
+      result: null,
+    };
+    computeEntry(entry, getParams());
+    current = entry;
+    upsertHistory(entry);
+    renderResult(entry, area);
+    area.scrollIntoView({ behavior: 'smooth' });
+  } catch (e) {
+    area.innerHTML = `<div class="error-box">⚠️ ${esc(e.message)}</div>`;
+  } finally {
+    showLoading(false);
+  }
+}
+
+// オッズ手入力 → 再計算
+function recalcCurrent(params) {
+  if (!current) return;
+  document.querySelectorAll('[data-odds]').forEach(inp => {
+    const [numStr, field] = inp.dataset.odds.split(':');
+    const h = current.horses.find(x => x.num === +numStr);
+    if (h) h[field] = num(inp.value);
+  });
+  document.querySelectorAll('[data-scr]').forEach(inp => {
+    const h = current.horses.find(x => x.num === +inp.dataset.scr);
+    if (h) h.scratched = inp.checked;
+  });
+  computeEntry(current, params || getParams());
+  if (current.result) settleEntry(current);
+  upsertHistory(current);
+  const area = document.getElementById('result-area');
+  renderResult(current, area);
+}
+
+// ================================================================
+// 結果表示
+// ================================================================
+function renderResult(e, container) {
+  const P = e.paramsUsed || getParams();
+  const bets = e.bets || [];
+  const totalStake = bets.reduce((s, b) => s + b.stake, 0);
+  const missingOdds = e.horses.filter(h => !h.scratched && !(h.win_odds > 1)).length;
+  const d = new Date(e.date);
+  const dateStr = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const m = e.meta;
+
+  let html = `
+    <div class="result-header">
+      <div class="result-race-name">🏇 ${esc(m.raceName)}</div>
+      <div class="result-meta">${esc(m.track)} ${esc(m.surface)}${esc(m.distance)}${m.distance ? 'm' : ''} / ${esc(m.baba)} / 展開:${esc(e.pace)} / ${dateStr}<br>計算: ${e.modelUsed ? '学習モデル' : '市場確率'}${P.beta ? '＋AI補正' : ''}</div>
+    </div>
+    <div class="summary">
+      <div class="badge"><div class="badge-label">単勝推奨</div><div class="badge-val ${bets.some(b => b.type === 'win') ? '' : 'red'}">${bets.filter(b => b.type === 'win').length}点</div></div>
+      <div class="badge"><div class="badge-label">複勝推奨</div><div class="badge-val ${bets.some(b => b.type === 'place') ? '' : 'red'}">${bets.filter(b => b.type === 'place').length}点</div></div>
+      <div class="badge"><div class="badge-label">購入合計</div><div class="badge-val">${totalStake ? totalStake.toLocaleString() : 0}</div></div>
+    </div>`;
+
+  if (missingOdds) {
+    html += `<div class="notice">⚠️ 単勝オッズが読み取れていない馬が ${missingOdds} 頭います。下の一覧で馬をタップしてオッズを入力し「再計算」してください。オッズのない馬は計算から外れます。</div>`;
+  }
+  if (e.activeCount >= 2 && !bets.length) {
+    html += `<div class="notice">今回は条件（EV 単勝${P.thWin.toFixed(2)}／複勝${P.thPlace.toFixed(2)}以上）を満たす馬券がありません。<b>見送り</b>が推奨です。</div>`;
+  }
+
+  if (bets.length) {
+    html += `<div class="buy-title">◆ 買い推奨（金額はケリー×${P.kelly}／資金${yen(P.bank)}）</div>`;
+    bets.forEach(b => {
+      const h = e.horses.find(x => x.num === b.num) || {};
+      const isWin = b.type === 'win';
+      html += `
+        <div class="buy-card ${b.ev >= (isWin ? P.thWin : P.thPlace) + 0.2 ? 'strong' : ''}">
+          <div class="bc-top">
+            <div class="num-box">${b.num}</div>
+            <div class="bc-name">${esc(b.name)}</div>
+            <span class="type-tag ${isWin ? 'win' : 'place'}">${isWin ? '単勝' : '複勝'}</span>
+            <span class="bc-stake">${b.stake.toLocaleString()}円</span>
+          </div>
+          <div class="bc-body">
+            <div class="bc-cell"><div class="cell-label">${isWin ? 'オッズ' : '複勝(採用)'}</div><div class="cell-val">${b.odds.toFixed(1)}</div></div>
+            <div class="bc-cell"><div class="cell-label">${isWin ? '勝率' : '複勝率'}</div><div class="cell-val">${pct(b.prob)}</div></div>
+            <div class="bc-cell"><div class="cell-label">市場</div><div class="cell-val">${pct(isWin ? h.calc?.pm : h.calc?.plm)}</div></div>
+            <div class="bc-cell"><div class="cell-label">EV</div><div class="cell-val hi">${b.ev.toFixed(2)}</div></div>
+          </div>
+          ${h.reason ? `<div class="bc-reason">${esc(h.reason)}</div>` : ''}
+        </div>`;
+    });
+  }
+
+  // 全頭
+  const sorted = [...e.horses].sort((a, b) => (b.calc?.evWin || 0) - (a.calc?.evWin || 0) || a.num - b.num);
+  html += `<div class="sec">ALL HORSES — 単勝EV順（タップで詳細・オッズ編集）</div>
+    <div class="hz-head"><span style="text-align:left">#</span><span style="text-align:left">馬名</span><span>単勝</span><span>勝率</span><span>単EV</span><span>複EV</span></div>`;
+  sorted.forEach(h => {
+    const c = h.calc;
+    const excluded = !c;
+    let probCell = '-';
+    if (c) {
+      const ratio = c.p / c.pm;
+      const cls = ratio > 1.02 ? 'up' : ratio < 0.98 ? 'down' : '';
+      probCell = `<span class="${cls}">${pct(c.p)}</span><span class="prob-shift">市${pct(c.pm)}</span>`;
+    }
+    const chips = FACTORS.filter(([k]) => h[k]).map(([k, label]) =>
+      `<span class="chip ${h[k] > 0 ? 'pos' : 'neg'}">${label} ${h[k] > 0 ? '+' : ''}${h[k]}</span>`).join('');
+    html += `
+      <details class="hz-row ${excluded ? 'excluded' : ''}">
+        <summary>
+          <span class="hz-num">${h.num}</span>
+          <span class="hz-name">${esc(h.name)}<small>${esc(h.jockey)}</small></span>
+          <span class="r">${h.win_odds > 1 ? h.win_odds.toFixed(1) : (h.scratched ? '取消' : '-')}</span>
+          <span class="r">${probCell}</span>
+          <span class="ev ${c ? evClass(c.evWin, P.thWin) : 'ev-ng'}">${c ? c.evWin.toFixed(2) : '-'}</span>
+          <span class="ev ${c && c.evPlace ? evClass(c.evPlace, P.thPlace) : 'ev-ng'}">${c && c.evPlace ? c.evPlace.toFixed(2) : '-'}</span>
+        </summary>
+        <div class="hz-detail">
+          ${c ? `<div class="mono" style="font-size:0.7rem">補正スコア ${c.score > 0 ? '+' : ''}${c.score} → 勝率 ${pct(c.pm)}→${pct(c.p)} ／ 複勝率 ${pct(c.plm)}→${pct(c.pl)}${c.fuku ? ` ／ 採用複勝 ${c.fuku.toFixed(1)}倍` : ''}</div>` : ''}
+          <div class="chips">${chips || '<span class="chip">補正なし</span>'}</div>
+          ${h.reason ? `<div>${esc(h.reason)}</div>` : ''}
+          <div class="odds-edit">
+            <div><label>単勝</label><input type="number" step="0.1" inputmode="decimal" data-odds="${h.num}:win_odds" value="${h.win_odds || ''}"></div>
+            <div><label>複勝 下限</label><input type="number" step="0.1" inputmode="decimal" data-odds="${h.num}:fuku_min" value="${h.fuku_min || ''}"></div>
+            <div><label>複勝 上限</label><input type="number" step="0.1" inputmode="decimal" data-odds="${h.num}:fuku_max" value="${h.fuku_max || ''}"></div>
+          </div>
+          <label style="margin-top:8px;display:flex;align-items:center;gap:6px"><input type="checkbox" data-scr="${h.num}" ${h.scratched ? 'checked' : ''}> 取消・除外</label>
+        </div>
+      </details>`;
+  });
+  html += `<button class="btn btn-secondary" style="margin-top:10px" onclick="recalcCurrent()">↻ 入力したオッズで再計算</button>
+    <div class="hint">締切直前にオッズを更新して再計算すると精度が上がります。再計算は無料（AIを呼びません）。</div>`;
+
+  if (e.analysis) {
+    html += `<div class="ai-analysis"><div class="ai-analysis-title">◆ AI 展開分析</div>${esc(e.analysis)}</div>`;
+  }
+  html += `<button class="btn btn-secondary" style="margin-top:14px" onclick="openSettle(${e.id})">🏁 レース結果を入力する</button>`;
+  container.innerHTML = html;
+}
+
+// ================================================================
+// 結果入力・精算
+// ================================================================
+function settleEntry(e) {
+  const r = e.result; if (!r) return;
+  const order = r.order || [];
+  const placeNums = order.slice(0, e.places || 3).filter(Boolean);
+  let stake = 0, ret = 0, estimated = false;
+  (e.bets || []).forEach(b => {
+    stake += b.stake;
+    b.hit = false; b.ret = 0;
+    if (b.type === 'win' && order[0] === b.num) {
+      const pay = r.winPay > 0 ? r.winPay : (estimated = true, b.odds * 100);
+      b.hit = true; b.ret = b.stake * pay / 100;
+    }
+    if (b.type === 'place' && placeNums.includes(b.num)) {
+      const idx = placeNums.indexOf(b.num);
+      const h = e.horses.find(x => x.num === b.num);
+      const pay = r.placePay?.[idx] > 0 ? r.placePay[idx] : (estimated = true, (h?.fuku_min || b.odds) * 100);
+      b.hit = true; b.ret = b.stake * pay / 100;
+    }
+    ret += b.ret;
+  });
+  r.stake = stake; r.ret = ret; r.estimated = estimated;
+}
+
+function openSettle(id) {
+  const e = getHistory().find(x => x.id === id);
+  if (!e) { alert('履歴が見つかりません'); return; }
+  switchTab('history');
+  showHistoryDetail(id, true);
+}
+
+function saveSettle(id) {
+  const h = getHistory();
+  const e = h.find(x => x.id === id); if (!e) return;
+  const g = k => num(document.getElementById(k).value);
+  const order = [g('s-1'), g('s-2'), g('s-3')].map(Math.round);
+  if (!order[0]) { alert('1着の馬番を入力してください'); return; }
+  e.result = {
+    order,
+    winPay: g('s-wp'),
+    placePay: [g('s-pp1'), g('s-pp2'), g('s-pp3')],
+  };
+  settleEntry(e);
+  setHistory(h);
+  if (current && current.id === id) current = e;
+  renderStats(); renderHistory(); showHistoryDetail(id, false);
+}
+
+function clearSettle(id) {
+  const h = getHistory();
+  const e = h.find(x => x.id === id); if (!e) return;
+  e.result = null; (e.bets || []).forEach(b => { delete b.hit; delete b.ret; });
+  setHistory(h); renderStats(); renderHistory(); showHistoryDetail(id, false);
+}
+
+function deleteEntry(id) {
+  if (!confirm('この予想を削除しますか？')) return;
+  setHistory(getHistory().filter(x => x.id !== id));
+  if (current && current.id === id) { current = null; document.getElementById('result-area').innerHTML = ''; }
+  document.getElementById('history-detail').innerHTML = '';
+  renderStats(); renderHistory();
+}
+
+// ================================================================
+// 履歴・成績
+// ================================================================
+function renderHistory() {
+  const h = getHistory();
+  const el = document.getElementById('history-list');
+  if (!h.length) { el.innerHTML = '<div class="no-data">まだ予想履歴がありません</div>'; return; }
+  el.innerHTML = h.map(e => {
+    const bets = e.bets || [];
+    const d = new Date(e.date);
+    let status = '<span class="status pending">結果未入力</span>';
+    if (e.result) {
+      const pl = e.result.ret - e.result.stake;
+      status = bets.length
+        ? `<span class="status ${pl >= 0 ? 'win' : 'lose'}">${pl >= 0 ? '+' : ''}${Math.round(pl).toLocaleString()}円</span>`
+        : '<span class="status pending">見送り・結果済</span>';
+    }
+    const chips = bets.map(b => `<div class="hi-chip">${b.type === 'win' ? '単' : '複'}${b.num} ${esc(b.name)} ${b.stake}円${b.hit ? ' ✓' : ''}</div>`).join('');
+    return `
+      <div class="history-item" onclick="showHistoryDetail(${e.id}, false)">
+        <div class="hi-top"><div class="hi-name">🏇 ${esc(e.meta?.raceName || 'レース')}</div><div class="hi-date">${d.getMonth() + 1}/${d.getDate()}</div></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:3px">
+          <span style="font-size:0.7rem;color:var(--muted2)">${esc(e.meta?.track || '')} ${esc(e.meta?.surface || '')}${esc(e.meta?.distance || '')} ${esc(e.meta?.baba || '')}</span>${status}
+        </div>
+        <div class="hi-chips">${chips || '<span style="font-size:0.7rem;color:var(--muted2)">推奨なし（見送り）</span>'}</div>
+      </div>`;
+  }).join('');
+}
+
+function showHistoryDetail(id, focusSettle) {
+  const e = getHistory().find(x => x.id === id); if (!e) return;
+  const r = e.result || {};
+  const o = r.order || [];
+  const pp = r.placePay || [];
+  const el = document.getElementById('history-detail');
+  const val = v => v ? v : '';
+  el.innerHTML = `
+    <div class="settle-box" id="settle-box">
+      <h3>🏁 ${esc(e.meta?.raceName || 'レース')} の結果</h3>
+      <label>着順（馬番）</label>
+      <div class="grid3 form-row">
+        <input type="number" inputmode="numeric" id="s-1" placeholder="1着" value="${val(o[0])}">
+        <input type="number" inputmode="numeric" id="s-2" placeholder="2着" value="${val(o[1])}">
+        <input type="number" inputmode="numeric" id="s-3" placeholder="3着" value="${val(o[2])}">
+      </div>
+      <label>単勝払戻（100円あたり・空欄ならオッズで推定）</label>
+      <div class="form-row"><input type="number" inputmode="numeric" id="s-wp" placeholder="例 450" value="${val(r.winPay)}"></div>
+      <label>複勝払戻（1着・2着・3着の順・空欄なら下限オッズで推定）</label>
+      <div class="grid3 form-row">
+        <input type="number" inputmode="numeric" id="s-pp1" placeholder="1着" value="${val(pp[0])}">
+        <input type="number" inputmode="numeric" id="s-pp2" placeholder="2着" value="${val(pp[1])}">
+        <input type="number" inputmode="numeric" id="s-pp3" placeholder="3着" value="${val(pp[2])}">
+      </div>
+      ${e.result ? `<div class="hint" style="margin-bottom:10px">購入 ${yen(r.stake)} → 払戻 ${yen(r.ret)}${r.estimated ? '（一部推定）' : ''}</div>` : ''}
+      <button class="btn btn-primary btn-small" onclick="saveSettle(${e.id})">結果を保存</button>
+      <button class="btn btn-secondary btn-small" onclick="viewEntry(${e.id})">予想を表示</button>
+      ${e.result ? `<button class="btn btn-secondary btn-small" onclick="clearSettle(${e.id})">結果を取り消す</button>` : ''}
+      <button class="btn btn-secondary btn-small" style="color:var(--red)" onclick="deleteEntry(${e.id})">この予想を削除</button>
+    </div>`;
+  el.scrollIntoView({ behavior: 'smooth' });
+  if (focusSettle) setTimeout(() => document.getElementById('s-1')?.focus(), 300);
+}
+
+function viewEntry(id) {
+  const e = getHistory().find(x => x.id === id); if (!e) return;
+  current = e;
+  switchTab('predict');
+  const area = document.getElementById('result-area');
+  renderResult(e, area);
+  area.scrollIntoView({ behavior: 'smooth' });
+}
+
+function renderStats() {
+  const el = document.getElementById('stats-area');
+  const settled = getHistory().filter(e => e.result && e.result.order?.[0]);
+  if (!settled.length) {
+    el.innerHTML = '<div class="no-data">結果を入力したレースがまだありません。<br>予想後に「レース結果を入力」すると回収率と精度が集計されます。</div>';
+    return;
+  }
+  // 回収率
+  const agg = { win: { n: 0, hit: 0, stake: 0, ret: 0 }, place: { n: 0, hit: 0, stake: 0, ret: 0 } };
+  settled.forEach(e => (e.bets || []).forEach(b => {
+    const a = agg[b.type]; a.n++; a.stake += b.stake; a.ret += b.ret || 0; if (b.hit) a.hit++;
+  }));
+  const tStake = agg.win.stake + agg.place.stake, tRet = agg.win.ret + agg.place.ret;
+  const roi = s => s.stake ? s.ret / s.stake : NaN;
+
+  // 精度：勝ち馬に付けた確率の対数損失（AI補正 vs 市場のみ）
+  let llAi = 0, llMk = 0, nLL = 0;
+  const bins = [[0, 0.05], [0.05, 0.1], [0.1, 0.2], [0.2, 0.35], [0.35, 1.01]].map(([lo, hi]) => ({ lo, hi, n: 0, sumP: 0, wins: 0 }));
+  settled.forEach(e => {
+    const winner = e.result.order[0];
+    const wh = e.horses.find(h => h.num === winner && h.calc);
+    if (wh) {
+      llAi += -Math.log(Math.max(wh.calc.p, 1e-6));
+      llMk += -Math.log(Math.max(wh.calc.pm, 1e-6));
+      nLL++;
+    }
+    e.horses.forEach(h => {
+      if (!h.calc) return;
+      const b = bins.find(x => h.calc.p >= x.lo && h.calc.p < x.hi);
+      b.n++; b.sumP += h.calc.p; if (h.num === winner) b.wins++;
+    });
+  });
+  let verdict = '';
+  if (nLL) {
+    const diff = (llMk - llAi) / nLL;
+    if (nLL < 30) verdict = `まだ${nLL}レース。最低30〜50レースたまるまで判断は保留してください。`;
+    else if (diff > 0.01) verdict = '✅ AI補正は市場確率より当たっています。β を少し上げる余地があります。';
+    else if (diff < -0.01) verdict = '⚠️ AI補正が市場確率より悪化させています。β を下げる（0に近づける）ことを検討してください。';
+    else verdict = 'AI補正と市場確率はほぼ同等です。';
+  }
+
+  el.innerHTML = `
+    <div class="stat-grid">
+      <div class="badge"><div class="badge-label">集計レース</div><div class="badge-val">${settled.length}</div></div>
+      <div class="badge"><div class="badge-label">総回収率</div><div class="badge-val ${tStake && tRet / tStake >= 1 ? 'green' : 'red'}">${tStake ? pct(tRet / tStake, 0) : '-'}</div></div>
+      <div class="badge"><div class="badge-label">収支</div><div class="badge-val ${tRet - tStake >= 0 ? 'green' : 'red'}" style="font-size:0.9rem">${tRet - tStake >= 0 ? '+' : ''}${Math.round(tRet - tStake).toLocaleString()}</div></div>
+    </div>
+    <div class="card">
+      <table class="calib">
+        <tr><th>券種</th><th>点数</th><th>的中率</th><th>購入</th><th>回収率</th></tr>
+        <tr><td>単勝</td><td>${agg.win.n}</td><td>${agg.win.n ? pct(agg.win.hit / agg.win.n, 0) : '-'}</td><td>${agg.win.stake.toLocaleString()}</td><td>${pct(roi(agg.win), 0)}</td></tr>
+        <tr><td>複勝</td><td>${agg.place.n}</td><td>${agg.place.n ? pct(agg.place.hit / agg.place.n, 0) : '-'}</td><td>${agg.place.stake.toLocaleString()}</td><td>${pct(roi(agg.place), 0)}</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <div class="ai-analysis-title">◆ 精度（勝ち馬の対数損失・小さいほど良い）</div>
+      <table class="calib">
+        <tr><th></th><th>AI補正後</th><th>市場のみ</th></tr>
+        <tr><td>平均</td><td>${nLL ? (llAi / nLL).toFixed(3) : '-'}</td><td>${nLL ? (llMk / nLL).toFixed(3) : '-'}</td></tr>
+      </table>
+      <p style="margin-top:8px">${verdict}</p>
+      <div class="ai-analysis-title" style="margin-top:12px">◆ 勝率の当たり具合（予測 vs 実際）</div>
+      <table class="calib">
+        <tr><th>予測勝率帯</th><th>頭数</th><th>予測平均</th><th>実際</th></tr>
+        ${bins.map(b => `<tr><td>${Math.round(b.lo * 100)}〜${b.hi > 1 ? '' : Math.round(b.hi * 100) + '%'}</td><td>${b.n}</td><td>${b.n ? pct(b.sumP / b.n) : '-'}</td><td>${b.n ? pct(b.wins / b.n) : '-'}</td></tr>`).join('')}
+      </table>
+    </div>`;
+}
+
+// ================================================================
+// 書き出し・読み込み
+// ================================================================
+function exportHistory() {
+  const blob = new Blob([JSON.stringify({ version: 2, params: getParams(), history: getHistory() }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `keiba-history-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function importHistory(ev) {
+  const f = ev.target.files[0]; if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      const incoming = Array.isArray(data) ? data : data.history;
+      if (!Array.isArray(incoming)) throw new Error();
+      const map = new Map(getHistory().map(e => [e.id, e]));
+      incoming.forEach(e => { if (e && e.id && Array.isArray(e.horses)) map.set(e.id, e); });
+      setHistory([...map.values()].sort((a, b) => b.id - a.id));
+      alert(`${incoming.length}件を読み込みました`);
+    } catch { alert('ファイルを読み込めませんでした'); }
+    ev.target.value = '';
+  };
+  reader.readAsText(f);
+}
+
+// ================================================================
+// ローディング
+// ================================================================
+const loadingMessages = ['出馬表を読み取っています', '近走内容を確認中...', 'コース・馬場適性を評価中...', '展開を予想中...', 'もう少しお待ちください...'];
+let loadingTimer;
+const FETCH_LOADING = ['netkeiba から出馬表を取得中...', '馬柱（近5走）を読み取っています', 'オッズを確認中...', 'コース・馬場適性を評価中...', 'もう少しお待ちください...'];
+function showLoading(show, msgs) {
+  const list = msgs || loadingMessages;
+  document.getElementById('loading').classList.toggle('show', show);
+  document.getElementById('run-btn').disabled = show;
+  clearInterval(loadingTimer);
+  if (show) {
+    let i = 0;
+    document.getElementById('loading-sub').textContent = list[0];
+    loadingTimer = setInterval(() => { document.getElementById('loading-sub').textContent = list[Math.min(++i, list.length - 1)]; }, 4000);
+  }
+}
+
+// ================================================================
+// INIT
+// ================================================================
+updateApiDot();
+loadParamsToForm();
+(() => { const d = new Date(); document.getElementById('race-date').value =
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
+if (getApiKey()) document.getElementById('api-key-input').placeholder = '（登録済み）変更する場合のみ入力';
+loadRaces(false);
+</script>
+</body>
+</html>

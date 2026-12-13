@@ -210,7 +210,7 @@ textarea { resize: vertical; min-height: 140px; font-size: 14px; }
 <div class="header">
   <div>
     <div class="header-title">🏇 競馬AI予想</div>
-    <div class="header-sub">MARKET + AI ADJUSTMENT / JRA 単勝・複勝</div>
+    <div class="header-sub">MARKET + AI ADJUSTMENT / JRA 単勝・複勝 / <span id="app-ver"></span></div>
   </div>
   <div class="api-indicator" id="api-dot"></div>
 </div>
@@ -372,6 +372,7 @@ const LS_PARAMS = 'keiba_params_v2';
 const LS_HIST = 'keiba_history_v2';
 const MAX_HISTORY = 300;
 const LS_MODELJSON = 'keiba_model_json';
+const APP_VERSION = 'v2026.12.13c';
 const DEFAULT_AI_MODEL = 'claude-haiku-5-5';
 // 料金（USD / 100万トークン）。円換算は目安（1ドル=150円）
 const PRICE = {
@@ -739,6 +740,7 @@ const SYSTEM_PROMPT = `あなたはJRA（中央競馬）の出馬表を読み取
 - オッズは貼り付けテキストから正確に転記してください。推測で埋めず、なければ0。
 - 取消・除外の馬は scratched=true。
 - past_runs には馬柱の近走を新しい順に最大5走、テキストに書かれている値をそのまま転記してください（日付・競馬場・芝/ダ/障・距離・頭数・着順・人気・勝ち馬とのタイム差・最初のコーナー通過順・斤量）。読み取れない項目は null。馬柱がなければ空配列。地方・海外のレースは track を「地方・海外」に。
+- JSONは空白・改行を入れずに出力してください。同じ内容を繰り返さないこと。
 - 馬番順に全頭を出力してください。reason は補正がある馬だけ1文、ない馬は空文字。analysis は日本語で簡潔に。
 - ページの取得を指示された場合は、web_fetch で取得した内容を「テキスト」として扱い、上のルールに従ってください。取得できなかった情報は推測で埋めないでください。`;
 
@@ -927,23 +929,54 @@ function parseJsonReply(data, tooLongMsg) {
   throw new Error('AIの回答を読み取れませんでした。もう一度実行してください。');
 }
 
+// AI補正（β）を使わない設定のときは、6観点の評価とコメントを省いた軽い形式で書かせる（回答が短く速く安い）
+function lightSchema(maxRuns) {
+  const s = JSON.parse(JSON.stringify(RESPONSE_SCHEMA));
+  const item = s.properties.horses.items;
+  FACTORS.forEach(([k]) => { delete item.properties[k]; });
+  delete item.properties.reason;
+  item.required = item.required.filter(k => item.properties[k]);
+  item.properties.past_runs.description = `馬柱の近走（新しい順・最大${maxRuns}走）。記載がなければ空配列`;
+  s.properties.analysis.description = '展開予想とリスク要因を100字以内';
+  return s;
+}
+
+function replyDiag(data) {
+  const u = data.usageTotal || data.usage || {};
+  const texts = (data.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+  const kinds = (data.content || []).map(c => c.type).join(', ');
+  return `停止理由: ${data.stop_reason} / 入力 ${u.input_tokens || 0} / 出力 ${u.output_tokens || 0} トークン\n`
+    + `中身: ${kinds || 'なし'}\n回答の長さ: ${texts.length}文字\n回答の末尾: ${texts.slice(-300) || '（空）'}`;
+}
+
 let lastCallYen = null;
-async function callClaude(apiKey, model, meta, raceData, extra, raceId) {
+async function callClaude(apiKey, model, meta, raceData, extra, raceId, attempt = 1) {
   const fetchMode = !raceData && !!raceId;
+  const light = getParams().beta === 0 || attempt > 1;
+  const maxRuns = attempt > 1 ? 3 : 5;
+  let msg = fetchMode ? buildFetchMessage(meta, raceId, extra) : buildUserMessage(meta, raceData, extra);
+  if (light) msg += `\n\n今回は6観点の評価とreasonは出力不要です（形式に含まれていません）。past_runs は最大${maxRuns}走。`;
+  if (attempt > 1) msg += '\n前回は回答が長すぎて途中で切れました。今回は空白や改行を入れず、短く出力してください。';
   const body = {
     model,
     max_tokens: 64000, // ストリーミングなので大きくしても通信は切れない（課金は実際に書いた分だけ）
     system: SYSTEM_PROMPT,
-    output_config: { effort: 'medium', format: { type: 'json_schema', schema: RESPONSE_SCHEMA } },
-    messages: [{ role: 'user', content: fetchMode ? buildFetchMessage(meta, raceId, extra) : buildUserMessage(meta, raceData, extra) }],
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: light ? lightSchema(maxRuns) : RESPONSE_SCHEMA } },
+    messages: [{ role: 'user', content: msg }],
   };
   if (fetchMode) body.tools = [{ type: WEB_FETCH_SIMPLE, name: 'web_fetch', max_uses: 5, allowed_domains: ['race.netkeiba.com'] }];
   if (/haiku/.test(model)) body.output_config.effort = 'low'; // 書き写し中心なので軽い思考で十分
   const data = await callApi(apiKey, body);
-  lastCallYen = data.yen;
-  return parseJsonReply(data, fetchMode
-    ? '回答が長すぎて途中で切れました。もう一度実行してください。'
-    : '回答が長すぎて途中で切れました。貼り付けテキストを出馬表部分だけに絞って再実行してください。');
+  lastCallYen = (attempt > 1 ? (lastCallYen || 0) : 0) + (data.yen || 0);
+  try {
+    return parseJsonReply(data, '回答が長すぎて途中で切れました。');
+  } catch (e) {
+    // 上限で切れて何も取り出せなかった → 軽い形式で1回だけ自動でやり直す
+    if (data.stop_reason === 'max_tokens' && attempt === 1) return callClaude(apiKey, model, meta, raceData, extra, raceId, 2);
+    e.message += attempt > 1 ? '（自動のやり直しでも同じでした）' : '';
+    e.diag = replyDiag(data);
+    throw e;
+  }
 }
 
 // ================================================================
@@ -1197,6 +1230,7 @@ async function runPrediction() {
   const extra = document.getElementById('extra-info').value.trim();
   const model = getAiModel();
 
+  lastCallYen = null;
   showLoading(true, raceId ? FETCH_LOADING : null);
   const area = document.getElementById('result-area');
   area.innerHTML = '';
@@ -1233,7 +1267,8 @@ async function runPrediction() {
     renderResult(entry, area);
     area.scrollIntoView({ behavior: 'smooth' });
   } catch (e) {
-    area.innerHTML = `<div class="error-box">⚠️ ${esc(e.message)}</div>`;
+    area.innerHTML = `<div class="error-box">⚠️ ${esc(e.message)}${lastCallYen ? `<br>（このときのAPI料金 ${lastCallYen < 1 ? '1円未満' : '約' + Math.round(lastCallYen) + '円'}）` : ''}</div>`
+      + (e.diag ? `<details class="card" style="margin-top:8px"><summary style="font-size:0.75rem;cursor:pointer">詳しい情報（不具合の報告用。この中身をそのまま送ってください）</summary><pre style="white-space:pre-wrap;word-break:break-all;font-size:0.68rem;margin-top:8px">${esc(APP_VERSION + '\n' + e.diag)}</pre></details>` : '');
   } finally {
     showLoading(false);
   }
@@ -1624,6 +1659,7 @@ loadParamsToForm();
 (() => { const d = new Date(); document.getElementById('race-date').value =
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })();
 if (getApiKey()) document.getElementById('api-key-input').placeholder = '（登録済み）変更する場合のみ入力';
+document.getElementById('app-ver').textContent = APP_VERSION;
 loadRaces(false);
 </script>
 </body>

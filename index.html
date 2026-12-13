@@ -303,8 +303,9 @@ textarea { resize: vertical; min-height: 140px; font-size: 14px; }
   <div class="form-row">
     <label>モデル</label>
     <select id="p-model" onchange="lsSet(LS_MODEL, this.value)">
-      <option value="claude-opus-5-5">Claude Opus 5.5（高精度・1レース約10〜20円）</option>
-      <option value="claude-sonnet-5-5">Claude Sonnet 5.5（安価・1レース約5〜10円）</option>
+      <option value="claude-haiku-5-5">Claude Haiku 5.5（おすすめ・最安で速い・1レース約1〜5円）</option>
+      <option value="claude-sonnet-5-5">Claude Sonnet 5.5（中くらい・1レース約20〜50円）</option>
+      <option value="claude-opus-5-5">Claude Opus 5.5（高い・1レース約50〜100円）</option>
     </select>
   </div>
   <button class="btn btn-primary" onclick="saveApiKey()">APIキーを保存</button>
@@ -371,6 +372,28 @@ const LS_PARAMS = 'keiba_params_v2';
 const LS_HIST = 'keiba_history_v2';
 const MAX_HISTORY = 300;
 const LS_MODELJSON = 'keiba_model_json';
+const DEFAULT_AI_MODEL = 'claude-haiku-5-5';
+// 料金（USD / 100万トークン）。円換算は目安（1ドル=150円）
+const PRICE = {
+  'claude-haiku-5-5': { in: 0.10, out: 0.50, cacheRead: 0.01, cacheWrite: 0.125 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cacheRead: 0.10, cacheWrite: 2.5 },
+  'claude-opus-5-5': { in: 4, out: 20, cacheRead: 0.20, cacheWrite: 5 },
+};
+const YEN_PER_USD = 150;
+// 以前の初期値（Opus）のままの人は、一度だけ安価なモデルに切り替える
+(() => { try {
+  if (!localStorage.getItem('keiba_model_v2')) {
+    localStorage.setItem('keiba_model', DEFAULT_AI_MODEL);
+    localStorage.setItem('keiba_model_v2', '1');
+  }
+} catch {} })();
+function getAiModel() { const m = lsGet(LS_MODEL, DEFAULT_AI_MODEL); return PRICE[m] ? m : DEFAULT_AI_MODEL; }
+function usageYen(model, u) {
+  const pr = PRICE[model] || PRICE[DEFAULT_AI_MODEL];
+  const usd = ((u.input_tokens || 0) * pr.in + (u.output_tokens || 0) * pr.out
+    + (u.cache_read_input_tokens || 0) * pr.cacheRead + (u.cache_creation_input_tokens || 0) * pr.cacheWrite) / 1e6;
+  return usd * YEN_PER_USD;
+}
 
 // 過去レースから学習した係数（train.py の model.json）。下の行は自動で置き換えられる。
 const EMBEDDED_MODEL = {"version":1,"trained_on":"20220105-20261123","n_races":16543,"features":["log_inv_odds","no_hist","prev_margin","avg_margin3","prev_beat_pop","prev_early","log_rest","long_rest","dist_change","abs_dist_change","surface_switch","same_cond_best","no_same_cond","wdiff_abs","kinryo_change"],"weights":[1.07811,0.17822,-0.00303,0.14227,0.00454,-0.06879,0.04438,-0.1642,0.05314,0.21119,0.01668,0.07289,0.00338,-0.00691,-0.01341],"lambda2":0.805,"lambda3":0.6802,"alpha_market_only":1.0407,"validation":{"test_from":"20250101","n_test":6423,"logloss":{"市場そのまま":1.92463,"市場+α補正":1.92458,"学習モデル":1.9233}}}; // @@MODEL@@
@@ -480,7 +503,7 @@ const PARAM_FIELDS = {
 function loadParamsToForm() {
   const p = getParams();
   for (const [k, id] of Object.entries(PARAM_FIELDS)) document.getElementById(id).value = p[k];
-  document.getElementById('p-model').value = lsGet(LS_MODEL, 'claude-opus-5-5');
+  document.getElementById('p-model').value = getAiModel();
   document.getElementById('p-usemodel').checked = !!p.useModel;
   renderModelInfo();
 }
@@ -807,7 +830,8 @@ async function callApi(apiKey, body, useFallbacks = true) {
     'anthropic-dangerous-direct-browser-access': 'true',
   };
   const req = { ...body, stream: true };
-  if (useFallbacks) {
+  // サーバー側フォールバックは Opus / Sonnet だけが対応
+  if (useFallbacks && !/haiku/.test(body.model)) {
     req.fallbacks = 'default';
     headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
   }
@@ -816,6 +840,7 @@ async function callApi(apiKey, body, useFallbacks = true) {
     ? { type: WEB_FETCH_SIMPLE, name: 'web_fetch', max_uses: t.max_uses, allowed_domains: t.allowed_domains } : t) });
   let messages = [...body.messages];
   let containerId = null;
+  const total = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   for (let turn = 0; turn < 6; turn++) {
     if (containerId) req.container = containerId; // 一時停止後は同じ実行環境で続ける
     let res;
@@ -830,7 +855,7 @@ async function callApi(apiKey, body, useFallbacks = true) {
       // フォールバック機能が使えない環境なら外して再試行
       if (useFallbacks && turn === 0 && res.status === 400 && /fallback|beta/i.test(msg)) return callApi(apiKey, body, false);
       // サーバー側エラー → 簡易版のWeb取得ツールで最初からやり直す
-      if (res.status >= 500 && canSimplify) return callApi(apiKey, simplified(), false);
+      if ((res.status >= 500 || (res.status === 400 && /web_fetch|tool/i.test(msg))) && canSimplify) return callApi(apiKey, simplified(), false);
       if (res.status === 401) msg += '（APIキーが正しくありません）';
       if (res.status === 429) msg += '（混雑またはレート制限。少し待って再実行してください）';
       if (res.status === 529 || res.status >= 500) msg += '（API側の一時的な障害。少し待って再実行してください）';
@@ -845,6 +870,9 @@ async function callApi(apiKey, body, useFallbacks = true) {
         : `応答の受信中に通信が切れました（${e.message || e}）。もう一度実行してください。`);
     }
     if (data.container?.id) containerId = data.container.id;
+    Object.keys(total).forEach(k => { total[k] += (data.usage && data.usage[k]) || 0; });
+    data.usageTotal = total;
+    data.yen = usageYen(body.model, total);
     if (data.stop_reason === 'pause_turn') { messages = [...messages, { role: 'assistant', content: data.content }]; continue; }
     return data;
   }
@@ -862,6 +890,7 @@ function parseJsonReply(data, tooLongMsg) {
   throw new Error('AIの回答を読み取れませんでした。もう一度実行してください。');
 }
 
+let lastCallYen = null;
 async function callClaude(apiKey, model, meta, raceData, extra, raceId) {
   const fetchMode = !raceData && !!raceId;
   const body = {
@@ -871,8 +900,10 @@ async function callClaude(apiKey, model, meta, raceData, extra, raceId) {
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: RESPONSE_SCHEMA } },
     messages: [{ role: 'user', content: fetchMode ? buildFetchMessage(meta, raceId, extra) : buildUserMessage(meta, raceData, extra) }],
   };
-  if (fetchMode) body.tools = [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 5, allowed_domains: ['race.netkeiba.com'] }];
+  if (fetchMode) body.tools = [{ type: WEB_FETCH_SIMPLE, name: 'web_fetch', max_uses: 5, allowed_domains: ['race.netkeiba.com'] }];
+  if (/haiku/.test(model)) body.output_config.effort = 'low'; // 書き写し中心なので軽い思考で十分
   const data = await callApi(apiKey, body);
+  lastCallYen = data.yen;
   return parseJsonReply(data, fetchMode
     ? '回答が長すぎて途中で切れました。もう一度実行してください。'
     : '回答が長すぎて途中で切れました。貼り付けテキストを出馬表部分だけに絞って再実行してください。');
@@ -977,11 +1008,11 @@ async function loadRaces(force) {
   raceListLoading = true; raceListError = ''; renderPicker();
   try {
     const data = await callApi(apiKey, {
-      model: lsGet(LS_MODEL, 'claude-opus-5-5'),
+      model: DEFAULT_AI_MODEL, // 一覧づくりは書き写しだけなので常に最安モデル
       max_tokens: 16000,
       system: 'あなたは netkeiba のページから JRA のレース一覧を正確に抜き出す係です。ページに書かれていない情報は作らないでください。',
       output_config: { effort: 'low', format: { type: 'json_schema', schema: RACE_LIST_SCHEMA } },
-      tools: [{ type: 'web_fetch_20260318', name: 'web_fetch', max_uses: 6, allowed_domains: ['race.netkeiba.com'] }],
+      tools: [{ type: WEB_FETCH_SIMPLE, name: 'web_fetch', max_uses: 6, allowed_domains: ['race.netkeiba.com'] }],
       messages: [{ role: 'user', content: buildRaceListMessage() }],
     });
     const out = parseJsonReply(data, 'レース一覧が長すぎて途中で切れました。もう一度更新してください。');
@@ -1127,7 +1158,7 @@ async function runPrediction() {
   };
   if (raceId) meta.raceId = raceId;
   const extra = document.getElementById('extra-info').value.trim();
-  const model = lsGet(LS_MODEL, 'claude-opus-5-5');
+  const model = getAiModel();
 
   showLoading(true, raceId ? FETCH_LOADING : null);
   const area = document.getElementById('result-area');
@@ -1152,6 +1183,7 @@ async function runPrediction() {
       date: new Date().toISOString(),
       meta: { ...meta, raceName: meta.raceName || ai.race_title || 'レース' },
       model,
+      costYen: lastCallYen,
       pace: ai.pace_forecast || '不明',
       analysis: ai.analysis || '',
       horses,
@@ -1203,7 +1235,7 @@ function renderResult(e, container) {
   let html = `
     <div class="result-header">
       <div class="result-race-name">🏇 ${esc(m.raceName)}</div>
-      <div class="result-meta">${esc(m.track)} ${esc(m.surface)}${esc(m.distance)}${m.distance ? 'm' : ''} / ${esc(m.baba)} / 展開:${esc(e.pace)} / ${dateStr}<br>計算: ${e.modelUsed ? '学習モデル' : '市場確率'}${P.beta ? '＋AI補正' : ''}</div>
+      <div class="result-meta">${esc(m.track)} ${esc(m.surface)}${esc(m.distance)}${m.distance ? 'm' : ''} / ${esc(m.baba)} / 展開:${esc(e.pace)} / ${dateStr}<br>計算: ${e.modelUsed ? '学習モデル' : '市場確率'}${P.beta ? '＋AI補正' : ''}${e.costYen != null ? ` / API料金 ${e.costYen < 1 ? '1円未満' : '約' + Math.round(e.costYen) + '円'}` : ''}</div>
     </div>
     <div class="summary">
       <div class="badge"><div class="badge-label">単勝推奨</div><div class="badge-val ${bets.some(b => b.type === 'win') ? '' : 'red'}">${bets.filter(b => b.type === 'win').length}点</div></div>

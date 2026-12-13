@@ -710,7 +710,7 @@ const RESPONSE_SCHEMA = {
           past_runs: { type: 'array', items: PAST_RUN_SCHEMA, description: '馬柱の近走（新しい順・最大5走）。記載がなければ空配列' },
           f_course: FACTOR_ENUM, f_ground: FACTOR_ENUM, f_pace: FACTOR_ENUM,
           f_form: FACTOR_ENUM, f_change: FACTOR_ENUM, f_body: FACTOR_ENUM,
-          reason: { type: 'string', description: '補正の根拠を1〜2文。補正なしなら短く' },
+          reason: { type: 'string', description: '補正がある馬だけ根拠を1文（40字以内）。補正なしなら空文字' },
         },
       },
     },
@@ -739,7 +739,7 @@ const SYSTEM_PROMPT = `あなたはJRA（中央競馬）の出馬表を読み取
 - オッズは貼り付けテキストから正確に転記してください。推測で埋めず、なければ0。
 - 取消・除外の馬は scratched=true。
 - past_runs には馬柱の近走を新しい順に最大5走、テキストに書かれている値をそのまま転記してください（日付・競馬場・芝/ダ/障・距離・頭数・着順・人気・勝ち馬とのタイム差・最初のコーナー通過順・斤量）。読み取れない項目は null。馬柱がなければ空配列。地方・海外のレースは track を「地方・海外」に。
-- 馬番順に全頭を出力してください。reason と analysis は日本語で簡潔に。
+- 馬番順に全頭を出力してください。reason は補正がある馬だけ1文、ない馬は空文字。analysis は日本語で簡潔に。
 - ページの取得を指示された場合は、web_fetch で取得した内容を「テキスト」として扱い、上のルールに従ってください。取得できなかった情報は推測で埋めないでください。`;
 
 function buildUserMessage(meta, raceData, extra) {
@@ -879,10 +879,47 @@ async function callApi(apiKey, body, useFallbacks = true) {
   throw new Error('AIの処理が終わりませんでした。もう一度実行してください。');
 }
 
+// 途中で切れたJSONから、最後まで書き終わった部分だけを取り出す（例：16頭中12頭ぶん）
+// 「馬1頭ぶんの { } を書き終えた位置」で切り、閉じ括弧を補って読む
+function salvageJson(text) {
+  const start = text.indexOf('{');
+  if (start < 0) return null;
+  const stack = [];
+  const cuts = []; // { pos, closers, horseLevel }
+  let inStr = false, esc = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inStr) {
+      if (esc) esc = false; else if (c === '\\') esc = true; else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === '{' || c === '[') stack.push(c);
+    else if (c === '}' || c === ']') {
+      stack.pop();
+      if (c === '}' && stack.length) {
+        const closers = stack.slice().reverse().map(b => (b === '{' ? '}' : ']')).join('');
+        cuts.push({ pos: i + 1, closers, horseLevel: stack.length === 2 && stack[1] === '[' });
+      }
+    }
+  }
+  // 馬を丸ごと書き終えた位置を優先し、後ろから順に試す
+  const order = [...cuts.filter(c => c.horseLevel).reverse(), ...cuts.filter(c => !c.horseLevel).reverse()].slice(0, 300);
+  for (const c of order) {
+    try { return JSON.parse(text.slice(start, c.pos) + c.closers); } catch {}
+  }
+  return null;
+}
+
 function parseJsonReply(data, tooLongMsg) {
   if (data.stop_reason === 'refusal') throw new Error('AIが回答を控えました。内容を見直して再実行してください。');
-  if (data.stop_reason === 'max_tokens') throw new Error(tooLongMsg);
   const texts = (data.content || []).filter(c => c.type === 'text').map(c => c.text);
+  if (data.stop_reason === 'max_tokens') {
+    // 回答が上限で切れた → 書き終わった部分だけでも使う
+    const part = salvageJson(texts[texts.length - 1] || '') || salvageJson(texts.join(''));
+    if (part) { part._truncated = true; return part; }
+    throw new Error(tooLongMsg);
+  }
   // ツール使用前の前置き文が混ざることがあるので、最後の文章から順に試す
   for (const t of [texts[texts.length - 1], texts.join('')]) {
     try { if (t) return JSON.parse(t); } catch {}
@@ -895,7 +932,7 @@ async function callClaude(apiKey, model, meta, raceData, extra, raceId) {
   const fetchMode = !raceData && !!raceId;
   const body = {
     model,
-    max_tokens: 16000,
+    max_tokens: 64000, // ストリーミングなので大きくしても通信は切れない（課金は実際に書いた分だけ）
     system: SYSTEM_PROMPT,
     output_config: { effort: 'medium', format: { type: 'json_schema', schema: RESPONSE_SCHEMA } },
     messages: [{ role: 'user', content: fetchMode ? buildFetchMessage(meta, raceId, extra) : buildUserMessage(meta, raceData, extra) }],
@@ -1009,7 +1046,7 @@ async function loadRaces(force) {
   try {
     const data = await callApi(apiKey, {
       model: DEFAULT_AI_MODEL, // 一覧づくりは書き写しだけなので常に最安モデル
-      max_tokens: 16000,
+      max_tokens: 64000, // ストリーミングなので大きくしても通信は切れない（課金は実際に書いた分だけ）
       system: 'あなたは netkeiba のページから JRA のレース一覧を正確に抜き出す係です。ページに書かれていない情報は作らないでください。',
       output_config: { effort: 'low', format: { type: 'json_schema', schema: RACE_LIST_SCHEMA } },
       tools: [{ type: WEB_FETCH_SIMPLE, name: 'web_fetch', max_uses: 6, allowed_domains: ['race.netkeiba.com'] }],
@@ -1184,6 +1221,7 @@ async function runPrediction() {
       meta: { ...meta, raceName: meta.raceName || ai.race_title || 'レース' },
       model,
       costYen: lastCallYen,
+      partial: ai._truncated ? { got: horses.length, expected: (raceId && selectedRace && selectedRace.race_id === raceId && selectedRace.field) || null } : null,
       pace: ai.pace_forecast || '不明',
       analysis: ai.analysis || '',
       horses,
@@ -1243,6 +1281,9 @@ function renderResult(e, container) {
       <div class="badge"><div class="badge-label">購入合計</div><div class="badge-val">${totalStake ? totalStake.toLocaleString() : 0}</div></div>
     </div>`;
 
+  if (e.partial) {
+    html += `<div class="notice">⚠️ AIの回答が途中で切れたため、<b>${e.partial.expected ? e.partial.expected + '頭中' : ''}${e.partial.got}頭</b>だけ読み取れました。読めなかった馬を除いて計算しているので、確率・期待値は高めに出ます。<b>参考程度に</b>し、買う前にもう一度実行するか、出馬表を貼り付けて実行してください。</div>`;
+  }
   if (missingOdds) {
     html += `<div class="notice">⚠️ 単勝オッズが読み取れていない馬が ${missingOdds} 頭います。下の一覧で馬をタップしてオッズを入力し「再計算」してください。オッズのない馬は計算から外れます。</div>`;
   }

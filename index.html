@@ -99,7 +99,7 @@ textarea { resize: vertical; min-height: 140px; font-size: 14px; }
 .result-header { background: var(--ink); border-radius: 6px; padding: 13px 15px; margin-bottom: 10px; }
 .result-race-name { color: var(--gold2); font-size: 1rem; font-weight: 800; }
 .result-meta { color: #a08060; font-size: 0.68rem; font-family: 'DM Mono', monospace; margin-top: 2px; }
-.summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
 .badge { background: white; border: 1px solid var(--border2); border-radius: 4px; padding: 9px 8px; text-align: center; }
 .badge-label { font-size: 0.6rem; color: var(--muted2); font-family: 'DM Mono', monospace; }
 .badge-val { font-size: 1.05rem; font-weight: 800; color: var(--gold2); font-family: 'DM Mono', monospace; }
@@ -113,6 +113,19 @@ textarea { resize: vertical; min-height: 140px; font-size: 14px; }
 .bc-name { font-size: 0.95rem; font-weight: 700; flex: 1; min-width: 0; }
 .type-tag { font-size: 0.64rem; padding: 2px 7px; border-radius: 2px; font-family: 'DM Mono', monospace; flex-shrink: 0; }
 .type-tag.win { background: #fff3e0; color: #a05000; border: 1px solid #e0b060; }
+.type-tag.wide { background: #e8f0fb; color: #1a3a70; border: 1px solid #90b0e0; }
+.wd-head, .wd-row { display: grid; grid-template-columns: 1fr 62px 84px 72px; gap: 6px; align-items: center; }
+.wd-head { font-size: 0.58rem; color: var(--muted2); font-family: 'DM Mono', monospace; padding: 0 10px 4px; }
+.wd-head span:not(:first-child) { text-align: right; }
+.wd-row { background: white; border: 1px solid var(--border2); border-radius: 3px; margin-bottom: 5px; padding: 8px 10px; }
+.wd-row.buy { border-color: var(--gold2); box-shadow: 0 0 0 2px var(--gold-light); }
+.wd-pair { font-family: 'DM Mono', monospace; font-weight: 700; font-size: 0.92rem; min-width: 0; }
+.wd-pair small { display: block; font-family: 'Noto Sans JP', sans-serif; font-weight: 400; color: var(--muted2); font-size: 0.62rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wd-cell { text-align: right; font-family: 'DM Mono', monospace; font-size: 0.74rem; }
+.wd-cell small { display: block; font-size: 0.6rem; color: var(--muted2); }
+.wd-row input { padding: 7px 6px; }
+.wd-add { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
+.wd-add select { flex: 1; }
 .type-tag.place { background: #e8f5e9; color: #1a5030; border: 1px solid #80c090; }
 .bc-stake { font-family: 'DM Mono', monospace; font-weight: 700; color: var(--ink); font-size: 0.95rem; flex-shrink: 0; }
 .bc-body { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--border2); }
@@ -336,6 +349,10 @@ textarea { resize: vertical; min-height: 140px; font-size: 14px; }
     <div><label>単勝 最低勝率</label><input type="number" step="0.01" id="p-minw"></div>
     <div><label>複勝 最低複勝率</label><input type="number" step="0.01" id="p-minp"></div>
   </div>
+  <div class="grid2 form-row">
+    <div><label>ワイド EV閾値</label><input type="number" step="0.01" id="p-thwi"></div>
+    <div><label>ワイド 最低的中率</label><input type="number" step="0.01" id="p-minwi"></div>
+  </div>
   <div class="sec">BANKROLL</div>
   <div class="grid3 form-row">
     <div><label>資金（円）</label><input type="number" step="1000" id="p-bank"></div>
@@ -355,8 +372,9 @@ textarea { resize: vertical; min-height: 140px; font-size: 14px; }
   <div class="card">
     <p>
       <b>① 学習モデル：</b>過去のJRA約1.65万レース（2022〜2026年。2021年分は近走成績として使用）で学習した条件付きロジットで勝率を計算。入力は単勝オッズと、AIが読み取った近走5走から作る14個の特徴（着差・休み明け・距離変更・同条件成績・馬体重増減など）。検証（2025年以降の6,423レース）ではオッズのみよりわずかに良い精度で、予測勝率と実際の勝率はよく一致しています。ただし近走成績の多くはオッズに織り込み済みで、これだけで大きな上積みは期待できません。<br><b>② 市場確率（予備）：</b>学習モデルを切った場合や近走が取れない場合は p ∝ (1/オッズ)^α（学習値 α≈1.04）。<br><b>③ AI補正（任意）：</b>6観点（コース・距離／馬場／展開・枠／近走内容／条件変化／状態）の −2〜+2 評価。β を 0 より大きくした時だけ p × e^(β·S) で上乗せします（初期値は0＝使わない）。<br><b>④ 複勝率：</b>ハービル式に2・3着の割引（学習値 λ2≈0.79 / λ3≈0.67）を加えて算出。7頭以下は2着まで、4頭以下は複勝なし。<br>
-      <b>⑤ 買い判断：</b>EV＝確率×オッズ が閾値以上かつ最低確率以上のみ推奨。金額はケリー基準×係数、1レース上限あり。<br>
-      <b>⑥ 答え合わせ：</b>履歴で着順・払戻を入力すると回収率と「AI補正が市場より当たっているか（対数損失）」を集計します。
+      <b>⑤ ワイド：</b>同じ計算で「2頭がともに3着以内に入る確率」を出します（8頭以上のレース）。ワイドのオッズは手入力（下限）で、入力した組だけ期待値を計算します。<br>
+      <b>⑥ 買い判断：</b>EV＝確率×オッズ が閾値以上かつ最低確率以上のみ推奨。金額はケリー基準×係数、1レース上限あり。<br>
+      <b>⑦ 答え合わせ：</b>履歴で着順・払戻を入力すると回収率と「AI補正が市場より当たっているか（対数損失）」を集計します。
     </p>
   </div>
 </div>
@@ -372,7 +390,7 @@ const LS_PARAMS = 'keiba_params_v2';
 const LS_HIST = 'keiba_history_v2';
 const MAX_HISTORY = 300;
 const LS_MODELJSON = 'keiba_model_json';
-const APP_VERSION = 'v2026.12.13c';
+const APP_VERSION = 'v2026.12.14a';
 const DEFAULT_AI_MODEL = 'claude-haiku-5-5';
 // 料金（USD / 100万トークン）。円換算は目安（1ドル=150円）
 const PRICE = {
@@ -412,8 +430,8 @@ const DEFAULT_PARAMS = {
   beta: EMBEDDED_MODEL ? 0 : 0.08, // AI補正スコア1点あたりの強さ（対数）
   cap: 1.6,      // 市場確率に対する補正の上限倍率
   fukuPos: 0.25, // 複勝オッズの採用位置（0=下限）
-  thWin: 1.10, thPlace: 1.05,
-  minWin: 0.03, minPlace: 0.15,
+  thWin: 1.10, thPlace: 1.05, thWide: 1.10,
+  minWin: 0.03, minPlace: 0.15, minWide: 0.10,
   bank: 10000, kelly: 0.25, raceCap: 0.05,
 };
 const FACTORS = [
@@ -498,7 +516,7 @@ function clearApiKey() {
 }
 const PARAM_FIELDS = {
   alpha: 'p-alpha', beta: 'p-beta', cap: 'p-cap', fukuPos: 'p-fukupos',
-  thWin: 'p-thw', thPlace: 'p-thp', minWin: 'p-minw', minPlace: 'p-minp',
+  thWin: 'p-thw', thPlace: 'p-thp', minWin: 'p-minw', minPlace: 'p-minp', thWide: 'p-thwi', minWide: 'p-minwi',
   bank: 'p-bank', kelly: 'p-kelly', raceCap: 'p-racecap',
 };
 function loadParamsToForm() {
@@ -591,6 +609,51 @@ function placeProbs(p, places, lam2 = 0.81, lam3 = 0.65) {
   return res;
 }
 
+// ワイド：2頭がともに3着以内に入る確率（ハービル式＋2・3着割引。placeProbs と同じ前提）
+// 着順 (a,b,c) の確率 = p[a] · s2[b]/(1−s2[a]) · s3[c]/(1−s3[a]−s3[b]) を全組み合わせで足し上げる
+function widePairMatrix(p, lam2 = 0.81, lam3 = 0.65) {
+  const n = p.length;
+  const W = Array.from({ length: n }, () => new Array(n).fill(0));
+  const s2 = normalize(p.map(x => Math.pow(x, lam2)));
+  const s3 = normalize(p.map(x => Math.pow(x, lam3)));
+  for (let a = 0; a < n; a++) {
+    const d2 = 1 - s2[a]; if (d2 <= 0) continue;
+    for (let b = 0; b < n; b++) {
+      if (b === a) continue;
+      const pab = p[a] * s2[b] / d2;
+      const d3 = 1 - s3[a] - s3[b]; if (d3 <= 0) continue;
+      for (let c = 0; c < n; c++) {
+        if (c === a || c === b) continue;
+        const t = pab * s3[c] / d3;
+        W[a][b] += t; W[b][a] += t; W[a][c] += t; W[c][a] += t; W[b][c] += t; W[c][b] += t;
+      }
+    }
+  }
+  return W;
+}
+const wideCache = new WeakMap();
+const wkey = (a, b) => a < b ? `${a}-${b}` : `${b}-${a}`;
+function getWide(e) {
+  let w = wideCache.get(e); if (w) return w;
+  const act = e.horses.filter(h => h.calc);
+  const [l2, l3] = e.lam || [0.81, 0.65];
+  const idx = new Map(act.map((h, i) => [h.num, i]));
+  const Wa = widePairMatrix(act.map(h => h.calc.p), l2, l3);
+  const Wm = widePairMatrix(act.map(h => h.calc.pm), l2, l3);
+  const get = (M, a, b) => { const i = idx.get(a), j = idx.get(b); return (i == null || j == null || i === j) ? null : M[i][j]; };
+  w = { act, prob: (a, b) => get(Wa, a, b), market: (a, b) => get(Wm, a, b) };
+  wideCache.set(e, w);
+  return w;
+}
+function widePairs(e) { // 全組を確率の高い順に
+  const w = getWide(e), out = [];
+  for (let i = 0; i < w.act.length; i++) for (let j = i + 1; j < w.act.length; j++) {
+    const a = w.act[i].num, b = w.act[j].num;
+    out.push({ a, b, key: wkey(a, b), prob: w.prob(a, b), market: w.market(a, b) });
+  }
+  return out.sort((x, y) => y.prob - x.prob);
+}
+
 function kellyFraction(prob, odds) { return odds > 1 ? Math.max(0, (prob * odds - 1) / (odds - 1)) : 0; }
 
 // エントリ（AI読み取り結果）から確率・EV・買い目を計算
@@ -620,6 +683,7 @@ function computeEntry(entry, params) {
       pm = marketProbs(odds, P.alpha);
       base = pm;
     }
+    entry.lam = [lam2, lam3];
     const pa = P.beta ? adjustedProbs(base, scores, P.beta, P.cap) : base;
     const plm = placeProbs(pm, places, lam2, lam3);
     const pla = placeProbs(pa, places, lam2, lam3);
@@ -645,6 +709,21 @@ function computeEntry(entry, params) {
       bets.push({ type: 'place', num: h.num, name: h.name, prob: c.pl, odds: c.fuku, ev: c.evPlace, f: kellyFraction(c.pl, c.fuku) });
     }
   });
+  // ワイド：入力されたオッズ（下限）がある組だけ期待値を計算（オッズはAIで読まず手入力）
+  wideCache.delete(entry);
+  if (places === 3 && n >= 8) {
+    const wd = getWide(entry);
+    Object.entries(entry.wideOdds || {}).forEach(([key, odds]) => {
+      const [a, b] = key.split('-').map(Number);
+      const pr = wd.prob(a, b);
+      if (pr == null || !(odds > 1)) return;
+      const ev = pr * odds;
+      if (ev >= P.thWide && pr >= P.minWide) {
+        const nm = x => (horses.find(h => h.num === x) || {}).name || '';
+        bets.push({ type: 'wide', nums: [a, b], num: a, name: `${nm(a)} − ${nm(b)}`, prob: pr, mprob: wd.market(a, b), odds, ev, f: kellyFraction(pr, odds) });
+      }
+    });
+  }
   // 賭け金：ケリー×係数、100円単位、1レース上限
   bets.forEach(b => { b.raw = P.bank * P.kelly * b.f; });
   const total = bets.reduce((s, b) => s + b.raw, 0);
@@ -1286,11 +1365,23 @@ function recalcCurrent(params) {
     const h = current.horses.find(x => x.num === +inp.dataset.scr);
     if (h) h.scratched = inp.checked;
   });
+  if (document.querySelector('[data-wide]')) {
+    current.wideOdds = {};
+    document.querySelectorAll('[data-wide]').forEach(inp => { const v = num(inp.value); if (v > 1) current.wideOdds[inp.dataset.wide] = v; });
+  }
   computeEntry(current, params || getParams());
   if (current.result) settleEntry(current);
   upsertHistory(current);
   const area = document.getElementById('result-area');
   renderResult(current, area);
+}
+
+function addWidePick() {
+  if (!current) return;
+  const a = +document.getElementById('wd-a').value, b = +document.getElementById('wd-b').value;
+  if (!a || !b || a === b) { alert('2頭の馬番を別々に選んでください'); return; }
+  current.widePicks = [...new Set([...(current.widePicks || []), wkey(a, b)])];
+  recalcCurrent();
 }
 
 // ================================================================
@@ -1313,6 +1404,7 @@ function renderResult(e, container) {
     <div class="summary">
       <div class="badge"><div class="badge-label">単勝推奨</div><div class="badge-val ${bets.some(b => b.type === 'win') ? '' : 'red'}">${bets.filter(b => b.type === 'win').length}点</div></div>
       <div class="badge"><div class="badge-label">複勝推奨</div><div class="badge-val ${bets.some(b => b.type === 'place') ? '' : 'red'}">${bets.filter(b => b.type === 'place').length}点</div></div>
+      <div class="badge"><div class="badge-label">ワイド推奨</div><div class="badge-val ${bets.some(b => b.type === 'wide') ? '' : 'red'}">${bets.filter(b => b.type === 'wide').length}点</div></div>
       <div class="badge"><div class="badge-label">購入合計</div><div class="badge-val">${totalStake ? totalStake.toLocaleString() : 0}</div></div>
     </div>`;
 
@@ -1323,12 +1415,30 @@ function renderResult(e, container) {
     html += `<div class="notice">⚠️ 単勝オッズが読み取れていない馬が ${missingOdds} 頭います。下の一覧で馬をタップしてオッズを入力し「再計算」してください。オッズのない馬は計算から外れます。</div>`;
   }
   if (e.activeCount >= 2 && !bets.length) {
-    html += `<div class="notice">今回は条件（EV 単勝${P.thWin.toFixed(2)}／複勝${P.thPlace.toFixed(2)}以上）を満たす馬券がありません。<b>見送り</b>が推奨です。</div>`;
+    html += `<div class="notice">今回は条件（EV 単勝${P.thWin.toFixed(2)}／複勝${P.thPlace.toFixed(2)}以上）を満たす馬券がありません。<b>見送り</b>が推奨です。${e.places === 3 && !Object.keys(e.wideOdds || {}).length ? '（ワイドはオッズ未入力。下のワイド欄に入力すると計算します）' : ''}</div>`;
   }
 
   if (bets.length) {
     html += `<div class="buy-title">◆ 買い推奨（金額はケリー×${P.kelly}／資金${yen(P.bank)}）</div>`;
     bets.forEach(b => {
+      if (b.type === 'wide') {
+        html += `
+        <div class="buy-card ${b.ev >= P.thWide + 0.2 ? 'strong' : ''}">
+          <div class="bc-top">
+            <div class="num-box">${b.nums[0]}</div><div class="num-box">${b.nums[1]}</div>
+            <div class="bc-name">${esc(b.name)}</div>
+            <span class="type-tag wide">ワイド</span>
+            <span class="bc-stake">${b.stake.toLocaleString()}円</span>
+          </div>
+          <div class="bc-body">
+            <div class="bc-cell"><div class="cell-label">オッズ(下限)</div><div class="cell-val">${b.odds.toFixed(1)}</div></div>
+            <div class="bc-cell"><div class="cell-label">的中率</div><div class="cell-val">${pct(b.prob)}</div></div>
+            <div class="bc-cell"><div class="cell-label">市場</div><div class="cell-val">${pct(b.mprob)}</div></div>
+            <div class="bc-cell"><div class="cell-label">EV</div><div class="cell-val hi">${b.ev.toFixed(2)}</div></div>
+          </div>
+        </div>`;
+        return;
+      }
       const h = e.horses.find(x => x.num === b.num) || {};
       const isWin = b.type === 'win';
       html += `
@@ -1348,6 +1458,35 @@ function renderResult(e, container) {
           ${h.reason ? `<div class="bc-reason">${esc(h.reason)}</div>` : ''}
         </div>`;
     });
+  }
+
+  // ワイド
+  if (e.places === 3 && e.activeCount >= 8) {
+    const pairs = widePairs(e);
+    const show = new Set(pairs.slice(0, 10).map(x => x.key));
+    Object.keys(e.wideOdds || {}).forEach(k => show.add(k));
+    (e.widePicks || []).forEach(k => show.add(k));
+    const rows = pairs.filter(x => show.has(x.key));
+    const names = Object.fromEntries(e.horses.map(x => [x.num, x.name]));
+    const buyKeys = new Set(bets.filter(b => b.type === 'wide').map(b => wkey(...b.nums)));
+    html += `<div class="sec">WIDE — ワイド（2頭が3着以内）</div>
+      <div class="hint" style="margin:0 0 8px">ワイドのオッズは組み合わせが多いため、AIでは読み取りません。<b>気になる組のオッズ（下限）を入力して「再計算」</b>すると期待値と買い目が出ます。「目安」は、期待値${P.thWide.toFixed(2)}を満たす最低オッズです。表示は確率の高い順の上位10組です。</div>
+      <div class="wd-head"><span>組</span><span>的中率</span><span>目安(≥)</span><span>オッズ</span></div>`;
+    rows.forEach(x => {
+      const o = (e.wideOdds || {})[x.key];
+      const ev = o > 1 ? x.prob * o : null;
+      html += `<div class="wd-row ${buyKeys.has(x.key) ? 'buy' : ''}">
+        <div class="wd-pair">${x.key}<small>${esc(names[x.a] || '')} / ${esc(names[x.b] || '')}</small></div>
+        <div class="wd-cell">${pct(x.prob)}<small>市${pct(x.market)}</small></div>
+        <div class="wd-cell">${(P.thWide / x.prob).toFixed(1)}<small>分岐${(1 / x.prob).toFixed(1)}</small></div>
+        <div><input type="number" step="0.1" inputmode="decimal" data-wide="${x.key}" value="${o || ''}" placeholder="下限">${ev != null ? `<div class="wd-cell"><span class="ev ${evClass(ev, P.thWide)}">EV ${ev.toFixed(2)}</span></div>` : ''}</div>
+      </div>`;
+    });
+    const opts = e.horses.filter(h => h.calc).map(h => `<option value="${h.num}">${h.num} ${esc(h.name)}</option>`).join('');
+    html += `<div class="wd-add"><select id="wd-a"><option value="">馬番</option>${opts}</select><span>−</span><select id="wd-b"><option value="">馬番</option>${opts}</select>
+      <button class="btn btn-secondary btn-small" style="width:auto;margin:0" onclick="addWidePick()">＋ 組を追加</button></div>`;
+  } else if (e.activeCount >= 2) {
+    html += `<div class="hint" style="margin:10px 0">ワイドは8頭以上のレースで計算します（7頭以下は未対応）。</div>`;
   }
 
   // 全頭
@@ -1413,6 +1552,15 @@ function settleEntry(e) {
       const pay = r.winPay > 0 ? r.winPay : (estimated = true, b.odds * 100);
       b.hit = true; b.ret = b.stake * pay / 100;
     }
+    if (b.type === 'wide') {
+      const top3 = order.slice(0, 3).filter(Boolean);
+      const pos = b.nums.map(n => top3.indexOf(n)).sort();
+      if (top3.length === 3 && pos.every(i => i >= 0)) {
+        const k = pos[0] === 0 && pos[1] === 1 ? 0 : pos[0] === 0 ? 1 : 2; // 1-2着 / 1-3着 / 2-3着の組
+        const pay = r.widePay?.[k] > 0 ? r.widePay[k] : (estimated = true, b.odds * 100);
+        b.hit = true; b.ret = b.stake * pay / 100;
+      }
+    }
     if (b.type === 'place' && placeNums.includes(b.num)) {
       const idx = placeNums.indexOf(b.num);
       const h = e.horses.find(x => x.num === b.num);
@@ -1441,6 +1589,7 @@ function saveSettle(id) {
     order,
     winPay: g('s-wp'),
     placePay: [g('s-pp1'), g('s-pp2'), g('s-pp3')],
+    widePay: [g('s-wd1'), g('s-wd2'), g('s-wd3')],
   };
   settleEntry(e);
   setHistory(h);
@@ -1516,6 +1665,12 @@ function showHistoryDetail(id, focusSettle) {
         <input type="number" inputmode="numeric" id="s-pp2" placeholder="2着" value="${val(pp[1])}">
         <input type="number" inputmode="numeric" id="s-pp3" placeholder="3着" value="${val(pp[2])}">
       </div>
+      ${(e.bets || []).some(b => b.type === 'wide') ? `<label>ワイド払戻（1-2着の組・1-3着の組・2-3着の組・空欄なら入力オッズで推定）</label>
+      <div class="grid3 form-row">
+        <input type="number" inputmode="numeric" id="s-wd1" placeholder="1-2着" value="${val((r.widePay || [])[0])}">
+        <input type="number" inputmode="numeric" id="s-wd2" placeholder="1-3着" value="${val((r.widePay || [])[1])}">
+        <input type="number" inputmode="numeric" id="s-wd3" placeholder="2-3着" value="${val((r.widePay || [])[2])}">
+      </div>` : ''}
       ${e.result ? `<div class="hint" style="margin-bottom:10px">購入 ${yen(r.stake)} → 払戻 ${yen(r.ret)}${r.estimated ? '（一部推定）' : ''}</div>` : ''}
       <button class="btn btn-primary btn-small" onclick="saveSettle(${e.id})">結果を保存</button>
       <button class="btn btn-secondary btn-small" onclick="viewEntry(${e.id})">予想を表示</button>
@@ -1543,11 +1698,11 @@ function renderStats() {
     return;
   }
   // 回収率
-  const agg = { win: { n: 0, hit: 0, stake: 0, ret: 0 }, place: { n: 0, hit: 0, stake: 0, ret: 0 } };
+  const agg = { win: { n: 0, hit: 0, stake: 0, ret: 0 }, place: { n: 0, hit: 0, stake: 0, ret: 0 }, wide: { n: 0, hit: 0, stake: 0, ret: 0 } };
   settled.forEach(e => (e.bets || []).forEach(b => {
     const a = agg[b.type]; a.n++; a.stake += b.stake; a.ret += b.ret || 0; if (b.hit) a.hit++;
   }));
-  const tStake = agg.win.stake + agg.place.stake, tRet = agg.win.ret + agg.place.ret;
+  const tStake = agg.win.stake + agg.place.stake + agg.wide.stake, tRet = agg.win.ret + agg.place.ret + agg.wide.ret;
   const roi = s => s.stake ? s.ret / s.stake : NaN;
 
   // 精度：勝ち馬に付けた確率の対数損失（AI補正 vs 市場のみ）
@@ -1587,6 +1742,7 @@ function renderStats() {
         <tr><th>券種</th><th>点数</th><th>的中率</th><th>購入</th><th>回収率</th></tr>
         <tr><td>単勝</td><td>${agg.win.n}</td><td>${agg.win.n ? pct(agg.win.hit / agg.win.n, 0) : '-'}</td><td>${agg.win.stake.toLocaleString()}</td><td>${pct(roi(agg.win), 0)}</td></tr>
         <tr><td>複勝</td><td>${agg.place.n}</td><td>${agg.place.n ? pct(agg.place.hit / agg.place.n, 0) : '-'}</td><td>${agg.place.stake.toLocaleString()}</td><td>${pct(roi(agg.place), 0)}</td></tr>
+        <tr><td>ワイド</td><td>${agg.wide.n}</td><td>${agg.wide.n ? pct(agg.wide.hit / agg.wide.n, 0) : '-'}</td><td>${agg.wide.stake.toLocaleString()}</td><td>${pct(roi(agg.wide), 0)}</td></tr>
       </table>
     </div>
     <div class="card">

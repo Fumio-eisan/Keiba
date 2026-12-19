@@ -390,7 +390,7 @@ const LS_PARAMS = 'keiba_params_v2';
 const LS_HIST = 'keiba_history_v2';
 const MAX_HISTORY = 300;
 const LS_MODELJSON = 'keiba_model_json';
-const APP_VERSION = 'v2026.12.14a';
+const APP_VERSION = 'v2026.12.19a';
 const DEFAULT_AI_MODEL = 'claude-haiku-5-5';
 // 料金（USD / 100万トークン）。円換算は目安（1ドル=150円）
 const PRICE = {
@@ -818,6 +818,8 @@ const SYSTEM_PROMPT = `あなたはJRA（中央競馬）の出馬表を読み取
 - あなた自身の記憶にある馬の情報は古い可能性があるため、テキストと矛盾する場合はテキストを優先し、記憶だけを根拠に±2は付けないこと。
 - オッズは貼り付けテキストから正確に転記してください。推測で埋めず、なければ0。
 - 取消・除外の馬は scratched=true。
+- 馬名（name）と騎手（jockey）は、必ず出馬表の「馬名」「騎手」欄から写してください。馬柱には父・母・母父（血統）の馬名も並んでいますが、それを出走馬の名前にしてはいけません。
+- 取得したページに書かれていない馬・馬名・オッズを作らないでください。ページが取得できなければ horses は空配列にしてください。
 - past_runs には馬柱の近走を新しい順に最大5走、テキストに書かれている値をそのまま転記してください（日付・競馬場・芝/ダ/障・距離・頭数・着順・人気・勝ち馬とのタイム差・最初のコーナー通過順・斤量）。読み取れない項目は null。馬柱がなければ空配列。地方・海外のレースは track を「地方・海外」に。
 - JSONは空白・改行を入れずに出力してください。同じ内容を繰り返さないこと。
 - 馬番順に全頭を出力してください。reason は補正がある馬だけ1文、ない馬は空文字。analysis は日本語で簡潔に。
@@ -845,8 +847,8 @@ function buildFetchMessage(meta, raceId, extra) {
 ${extra ? '補足: ' + extra + '\n' : ''}
 【データ】
 次の3つのページを web_fetch で取得して読み取ってください（race_id=${raceId}）。
-- 馬柱（近5走・騎手・斤量）: ${NK}/race/shutuba_past.html?race_id=${raceId}
-- 出馬表（馬番・馬体重・取消・馬場状態）: ${NK}/race/shutuba.html?race_id=${raceId}
+- 馬柱（近5走・斤量。父・母の名前は使わない）: ${NK}/race/shutuba_past.html?race_id=${raceId}
+- 出馬表（馬番・馬名・騎手・馬体重・取消・馬場状態）: ${NK}/race/shutuba.html?race_id=${raceId}
 - 単勝・複勝オッズ（JSON）: ${NK}/api/api_get_jra_odds.html?race_id=${raceId}&type=1&action=init
 オッズのJSONでは、odds の "1" が単勝（馬番 → [オッズ, …]）、"2" が複勝（馬番 → [下限, 上限, …]）です。
 オッズが未発売・取得できない場合は 0 にしてください。馬場状態は出馬表に書かれていればそれを、なければ「不明」。`;
@@ -900,6 +902,44 @@ async function readStream(res) {
   return msg;
 }
 
+// AIが web_fetch で実際に取得したページの本文を集める（読み取り結果の照合に使う）
+function collectPages(content, pages, errs) {
+  (content || []).forEach(b => {
+    if (b.type !== 'web_fetch_tool_result' || !b.content) return;
+    const c = b.content;
+    if (c.type === 'web_fetch_tool_error') { errs.push(c.error_code || 'error'); return; }
+    const src = c.content && c.content.source;
+    const text = src && src.type === 'text' ? String(src.data || '') : '';
+    pages.push({ url: String(c.url || ''), title: (c.content && c.content.title) || '', text });
+  });
+}
+const normName = s => String(s || '').normalize('NFKC').replace(/[\s・･]/g, '');
+function hasOddsNumber(text, x) {
+  if (!(x > 0)) return true;
+  return [x.toFixed(1), String(x)].some(v => new RegExp(`(^|[^0-9.])${v.replace('.', '\\.')}([^0-9]|$)`).test(text));
+}
+// 読み取った馬名・オッズが、取得したページ（または貼り付けテキスト）に本当に書かれているかを確かめる
+function verifyHorses(horses, data, fetchMode, raceId, raceText) {
+  let nameSrc = raceText || '', oddsSrc = raceText || '', pagesUsed = [];
+  if (fetchMode) {
+    const pages = (data.pages || []).filter(p => p.text && (!raceId || !/race_id=/.test(p.url) || p.url.includes(raceId)));
+    pagesUsed = pages;
+    const sh = pages.filter(p => /shutuba\.html/.test(p.url) && !/shutuba_past/.test(p.url));
+    nameSrc = (sh.length ? sh : pages).map(p => p.text).join('\n');
+    oddsSrc = pages.filter(p => /odds/.test(p.url)).map(p => p.text).join('\n');
+  }
+  const nsrc = normName(nameSrc);
+  const live = horses.filter(h => !h.scratched);
+  const badNames = live.filter(h => !h.name || !nsrc.includes(normName(h.name)));
+  const withOdds = live.filter(h => h.win_odds > 0);
+  const badOdds = oddsSrc ? withOdds.filter(h => !hasOddsNumber(oddsSrc, h.win_odds)) : [];
+  return {
+    pages: pagesUsed.length, fetchErrors: data.fetchErrors || [],
+    names: live.length - badNames.length, total: live.length, badNames: badNames.map(h => ({ num: h.num, name: h.name })),
+    oddsChecked: !!oddsSrc, odds: withOdds.length - badOdds.length, oddsTotal: withOdds.length, badOdds: badOdds.map(h => h.num),
+  };
+}
+
 // Claude API 呼び出し（フォールバック付き・サーバーツールの pause_turn は続きを要求）
 // サーバー側エラー（5xx）のときは、Web取得を簡易版ツールに切り替えて1回だけ再試行する
 const WEB_FETCH_SIMPLE = 'web_fetch_20250910';
@@ -921,6 +961,7 @@ async function callApi(apiKey, body, useFallbacks = true) {
     ? { type: WEB_FETCH_SIMPLE, name: 'web_fetch', max_uses: t.max_uses, allowed_domains: t.allowed_domains } : t) });
   let messages = [...body.messages];
   let containerId = null;
+  const pages = [], fetchErrors = [];
   const total = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   for (let turn = 0; turn < 6; turn++) {
     if (containerId) req.container = containerId; // 一時停止後は同じ実行環境で続ける
@@ -950,6 +991,8 @@ async function callApi(apiKey, body, useFallbacks = true) {
       throw new Error(e.apiStatus ? `API側のエラー: ${e.message}（少し待って再実行してください）`
         : `応答の受信中に通信が切れました（${e.message || e}）。もう一度実行してください。`);
     }
+    collectPages(data.content, pages, fetchErrors);
+    data.pages = pages; data.fetchErrors = fetchErrors;
     if (data.container?.id) containerId = data.container.id;
     Object.keys(total).forEach(k => { total[k] += (data.usage && data.usage[k]) || 0; });
     data.usageTotal = total;
@@ -1029,13 +1072,14 @@ function replyDiag(data) {
 }
 
 let lastCallYen = null;
-async function callClaude(apiKey, model, meta, raceData, extra, raceId, attempt = 1) {
+async function callClaude(apiKey, model, meta, raceData, extra, raceId, attempt = 1, fixNote = '') {
   const fetchMode = !raceData && !!raceId;
   const light = getParams().beta === 0 || attempt > 1;
   const maxRuns = attempt > 1 ? 3 : 5;
   let msg = fetchMode ? buildFetchMessage(meta, raceId, extra) : buildUserMessage(meta, raceData, extra);
   if (light) msg += `\n\n今回は6観点の評価とreasonは出力不要です（形式に含まれていません）。past_runs は最大${maxRuns}走。`;
   if (attempt > 1) msg += '\n前回は回答が長すぎて途中で切れました。今回は空白や改行を入れず、短く出力してください。';
+  if (fixNote) msg += '\n' + fixNote;
   const body = {
     model,
     max_tokens: 64000, // ストリーミングなので大きくしても通信は切れない（課金は実際に書いた分だけ）
@@ -1047,15 +1091,25 @@ async function callClaude(apiKey, model, meta, raceData, extra, raceId, attempt 
   if (/haiku/.test(model)) body.output_config.effort = 'low'; // 書き写し中心なので軽い思考で十分
   const data = await callApi(apiKey, body);
   lastCallYen = (attempt > 1 ? (lastCallYen || 0) : 0) + (data.yen || 0);
+  let ai;
   try {
-    return parseJsonReply(data, '回答が長すぎて途中で切れました。');
+    ai = parseJsonReply(data, '回答が長すぎて途中で切れました。');
   } catch (e) {
     // 上限で切れて何も取り出せなかった → 軽い形式で1回だけ自動でやり直す
-    if (data.stop_reason === 'max_tokens' && attempt === 1) return callClaude(apiKey, model, meta, raceData, extra, raceId, 2);
+    if (data.stop_reason === 'max_tokens' && attempt === 1) return callClaude(apiKey, model, meta, raceData, extra, raceId, 2, fixNote);
     e.message += attempt > 1 ? '（自動のやり直しでも同じでした）' : '';
     e.diag = replyDiag(data);
     throw e;
   }
+  // ページを1つも取得できていないのに馬が返ってきた → 作り話の可能性があるので使わない
+  if (fetchMode && !(data.pages || []).some(p => p.text)) {
+    const e = new Error(`AIが netkeiba のページを取得できませんでした${data.fetchErrors && data.fetchErrors.length ? '（' + data.fetchErrors.join(', ') + '）' : ''}。少し待って再実行するか、出馬表を貼り付けて実行してください。`);
+    e.diag = replyDiag(data);
+    throw e;
+  }
+  ai._verify = verifyHorses(sanitizeAiHorses(ai.horses), data, fetchMode, raceId, raceData);
+  ai._verify.diag = (data.pages || []).map(p => `[${p.url}]\n${p.text.slice(0, 300)}`).join('\n\n');
+  return ai;
 }
 
 // ================================================================
@@ -1314,7 +1368,19 @@ async function runPrediction() {
   const area = document.getElementById('result-area');
   area.innerHTML = '';
   try {
-    const ai = await callClaude(apiKey, model, meta, raceData, extra, raceId);
+    let ai = await callClaude(apiKey, model, meta, raceData, extra, raceId);
+    // 出馬表にない馬名があれば、どこが違ったかを伝えて1回だけ読み直す
+    if (ai._verify && ai._verify.badNames.length) {
+      const bad = ai._verify.badNames.map(b => `馬番${b.num}「${b.name}」`).join('、');
+      const note = `前回の読み取りでは ${bad} が出馬表の馬名欄にありませんでした（血統欄の馬名などを写した可能性があります）。全馬の馬名と騎手を、出馬表の馬番の行から写し直してください。`;
+      const yen1 = lastCallYen || 0;
+      try {
+        const ai2 = await callClaude(apiKey, model, meta, raceData, extra, raceId, 1, note);
+        if (ai2._verify.badNames.length < ai._verify.badNames.length && sanitizeAiHorses(ai2.horses).length >= sanitizeAiHorses(ai.horses).length - 1) ai = ai2;
+        ai._verify.retried = true;
+      } catch (e2) { ai._verify.retried = true; }
+      lastCallYen = yen1 + (lastCallYen || 0);
+    }
     if (raceId && ['良', '稍重', '重', '不良'].includes(ai.track_condition)) {
       meta.baba = ai.track_condition;
       document.getElementById('baba').value = ai.track_condition;
@@ -1323,6 +1389,18 @@ async function runPrediction() {
     if (!horses.length) throw new Error(raceId
       ? '出馬表を取得できませんでした。出馬表がまだ出ていないか、netkeiba から取得できなかった可能性があります。出馬表を貼り付けて実行してください。'
       : '出走馬を読み取れませんでした。貼り付けテキストを確認してください。');
+    const vf = ai._verify || null;
+    if (vf) {
+      const badN = new Set(vf.badNames.map(b => b.num));
+      horses.forEach(h => { if (badN.has(h.num)) h.nameWarn = true; });
+      // オッズは大半が確認できたときだけ、確認できなかった馬のオッズを0（計算対象外）にする
+      if (vf.oddsChecked && vf.badOdds.length && vf.odds >= vf.oddsTotal / 2) {
+        const badO = new Set(vf.badOdds);
+        horses.forEach(h => { if (badO.has(h.num)) { h.win_odds = 0; h.fuku_min = 0; h.fuku_max = 0; h.oddsWarn = true; } });
+        vf.oddsDropped = vf.badOdds.length;
+      }
+      delete vf.diag;
+    }
     horses.forEach(h => {
       h.feat = buildFeatures(h, meta);
       h.nPast = h.past_runs.length;
@@ -1335,6 +1413,7 @@ async function runPrediction() {
       model,
       costYen: lastCallYen,
       partial: ai._truncated ? { got: horses.length, expected: (raceId && selectedRace && selectedRace.race_id === raceId && selectedRace.field) || null } : null,
+      verify: vf,
       pace: ai.pace_forecast || '不明',
       analysis: ai.analysis || '',
       horses,
@@ -1399,7 +1478,7 @@ function renderResult(e, container) {
   let html = `
     <div class="result-header">
       <div class="result-race-name">🏇 ${esc(m.raceName)}</div>
-      <div class="result-meta">${esc(m.track)} ${esc(m.surface)}${esc(m.distance)}${m.distance ? 'm' : ''} / ${esc(m.baba)} / 展開:${esc(e.pace)} / ${dateStr}<br>計算: ${e.modelUsed ? '学習モデル' : '市場確率'}${P.beta ? '＋AI補正' : ''}${e.costYen != null ? ` / API料金 ${e.costYen < 1 ? '1円未満' : '約' + Math.round(e.costYen) + '円'}` : ''}</div>
+      <div class="result-meta">${esc(m.track)} ${esc(m.surface)}${esc(m.distance)}${m.distance ? 'm' : ''} / ${esc(m.baba)} / 展開:${esc(e.pace)} / ${dateStr}<br>計算: ${e.modelUsed ? '学習モデル' : '市場確率'}${P.beta ? '＋AI補正' : ''}${e.costYen != null ? ` / API料金 ${e.costYen < 1 ? '1円未満' : '約' + Math.round(e.costYen) + '円'}` : ''}${e.verify ? `<br>出馬表と照合: 馬名 ${e.verify.names}/${e.verify.total}${e.verify.oddsChecked ? ` ・単勝オッズ ${e.verify.odds}/${e.verify.oddsTotal}` : ''} 一致` : ''}</div>
     </div>
     <div class="summary">
       <div class="badge"><div class="badge-label">単勝推奨</div><div class="badge-val ${bets.some(b => b.type === 'win') ? '' : 'red'}">${bets.filter(b => b.type === 'win').length}点</div></div>
@@ -1408,6 +1487,12 @@ function renderResult(e, container) {
       <div class="badge"><div class="badge-label">購入合計</div><div class="badge-val">${totalStake ? totalStake.toLocaleString() : 0}</div></div>
     </div>`;
 
+  if (e.verify && e.verify.badNames.length) {
+    html += `<div class="error-box">⚠️ <b>出馬表に見つからない馬名があります：</b>${e.verify.badNames.map(b => `${b.num}番「${esc(b.name)}」`).join('、')}${e.verify.retried ? '（自動で読み直しても直りませんでした）' : ''}。<br>馬番とオッズは合っていても、馬名や近走が別の馬のものになっている可能性があります。<b>買う前に、JRAの画面と馬番・オッズを見比べてください。</b></div>`;
+  }
+  if (e.verify && !e.verify.oddsDropped && e.verify.oddsChecked && e.verify.oddsTotal && e.verify.odds < e.verify.oddsTotal / 2) {
+    html += `<div class="notice">⚠️ 単勝オッズの多くがオッズのページで確認できませんでした。買う前にJRAの画面とオッズを見比べてください。</div>`;
+  }
   if (e.partial) {
     html += `<div class="notice">⚠️ AIの回答が途中で切れたため、<b>${e.partial.expected ? e.partial.expected + '頭中' : ''}${e.partial.got}頭</b>だけ読み取れました。読めなかった馬を除いて計算しているので、確率・期待値は高めに出ます。<b>参考程度に</b>し、買う前にもう一度実行するか、出馬表を貼り付けて実行してください。</div>`;
   }
@@ -1445,7 +1530,7 @@ function renderResult(e, container) {
         <div class="buy-card ${b.ev >= (isWin ? P.thWin : P.thPlace) + 0.2 ? 'strong' : ''}">
           <div class="bc-top">
             <div class="num-box">${b.num}</div>
-            <div class="bc-name">${esc(b.name)}</div>
+            <div class="bc-name">${(e.horses.find(x => x.num === b.num) || {}).nameWarn ? '⚠️' : ''}${esc(b.name)}<small style="display:block;font-size:0.7rem;color:var(--muted,#888)">${esc((e.horses.find(x => x.num === b.num) || {}).jockey || '')}</small></div>
             <span class="type-tag ${isWin ? 'win' : 'place'}">${isWin ? '単勝' : '複勝'}</span>
             <span class="bc-stake">${b.stake.toLocaleString()}円</span>
           </div>
@@ -1508,7 +1593,7 @@ function renderResult(e, container) {
       <details class="hz-row ${excluded ? 'excluded' : ''}">
         <summary>
           <span class="hz-num">${h.num}</span>
-          <span class="hz-name">${esc(h.name)}<small>${esc(h.jockey)}</small></span>
+          <span class="hz-name">${h.nameWarn ? '⚠️' : ''}${esc(h.name)}<small>${esc(h.jockey)}${h.oddsWarn ? '（オッズ未確認）' : ''}</small></span>
           <span class="r">${h.win_odds > 1 ? h.win_odds.toFixed(1) : (h.scratched ? '取消' : '-')}</span>
           <span class="r">${probCell}</span>
           <span class="ev ${c ? evClass(c.evWin, P.thWin) : 'ev-ng'}">${c ? c.evWin.toFixed(2) : '-'}</span>
